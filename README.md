@@ -104,6 +104,10 @@ app/src/main/java/com/duplicatefinder/
 4. **Cache quality metrics** in Room to avoid recalculating unchanged images
 5. **Review and batch apply** decisions (Keep / Mark for Trash)
 
+### Review Progress
+
+Quality, resolution and watermark reviews show results while the scan is still running. After each decision the next item is the first pending one in the current order, including items that arrived before it. Decisions last as long as the screen's ViewModel (for example across rotation); they are not persisted after the process is killed or the screen is closed.
+
 ### Trash System
 
 - Deleted images are moved to app's internal `.trash/` folder
