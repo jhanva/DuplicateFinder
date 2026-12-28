@@ -13,9 +13,11 @@ import com.duplicatefinder.domain.model.OverlayRegion
 import com.duplicatefinder.domain.repository.OverlayModelBundleRepository
 import com.duplicatefinder.domain.repository.OverlayRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -70,8 +72,10 @@ class OverlayRepositoryImpl @Inject constructor(
         // peak bitmap/tensor memory bounded even on 8-core devices.
         val results = arrayOfNulls<OverlayDetection>(images.size)
         val nextIndex = AtomicInteger(0)
+        // awaitAll, not joinAll: a CancellationException thrown inside a worker
+        // must reach the caller instead of ending that worker silently.
         List(detectionParallelism()) {
-            launch {
+            async {
                 while (true) {
                     ensureActive()
                     val index = nextIndex.getAndIncrement()
@@ -79,7 +83,7 @@ class OverlayRepositoryImpl @Inject constructor(
                     results[index] = detectOverlay(images[index], modelVersion, activeBundle)
                 }
             }
-        }.joinAll()
+        }.awaitAll()
 
         results.filterNotNull()
     }
@@ -120,10 +124,16 @@ class OverlayRepositoryImpl @Inject constructor(
             )
         } catch (error: OverlayModelExecutionException) {
             throw error
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: Exception) {
             return null
-        } catch (_: OutOfMemoryError) {
-            return null
+        } catch (error: OutOfMemoryError) {
+            // Reported as a scan failure: a raw Error would crash the caller.
+            throw OverlayModelExecutionException(
+                "Not enough memory to finish watermark analysis.",
+                error
+            )
         }
 
         return OverlayDetection(

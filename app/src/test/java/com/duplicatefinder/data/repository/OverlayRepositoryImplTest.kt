@@ -8,6 +8,7 @@ import com.duplicatefinder.domain.repository.OverlayModelBundleInfo
 import com.duplicatefinder.domain.repository.OverlayModelRuntime
 import com.duplicatefinder.domain.repository.OverlayModelBundleRepository
 import com.duplicatefinder.domain.testImage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import com.duplicatefinder.domain.repository.OverlayDetectorOutputFormat
 import org.junit.Assert.assertEquals
@@ -56,6 +57,26 @@ class OverlayRepositoryImplTest {
         val detections = detect(decoder = { null }) { error("not reached") }
 
         assertEquals(0, detections.size)
+    }
+
+    @Test
+    fun `detection propagates cancellation`() {
+        val failure = runCatching {
+            detect { throw CancellationException("cancelled") }
+        }.exceptionOrNull()
+
+        assertTrue(failure is CancellationException)
+    }
+
+    @Test
+    fun `detection reports out of memory instead of skipping the image`() {
+        val cause = OutOfMemoryError("heap")
+        val failure = runCatching {
+            detect(decoder = { throw cause }) { error("not reached") }
+        }.exceptionOrNull()
+
+        assertTrue(failure is OverlayModelExecutionException)
+        assertTrue(generateSequence(failure) { it.cause }.any { it === cause })
     }
 
     @Test
