@@ -12,6 +12,9 @@ import com.duplicatefinder.domain.usecase.ScanOverlayCandidatesUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import javax.inject.Named
+import kotlinx.collections.immutable.minus
+import kotlinx.collections.immutable.persistentHashSetOf
+import kotlinx.collections.immutable.plus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,10 +60,10 @@ class OverlayReviewViewModel @Inject constructor(
                         minOverlayScore = OverlayReviewUiState.DEFAULT_MIN_OVERLAY_SCORE,
                         maxOverlayScore = OverlayReviewUiState.DEFAULT_MAX_OVERLAY_SCORE,
                         currentIndex = -1,
-                        keptImageIds = emptySet(),
-                        markedForTrashIds = emptySet(),
-                        movedToTrashIds = emptySet(),
-                        editedInGalleryIds = emptySet(),
+                        keptImageIds = persistentHashSetOf(),
+                        markedForTrashIds = persistentHashSetOf(),
+                        movedToTrashIds = persistentHashSetOf(),
+                        editedInGalleryIds = persistentHashSetOf(),
                         pendingBatchIds = emptySet(),
                         pendingDeleteIntentSender = null,
                         externalEditSession = null,

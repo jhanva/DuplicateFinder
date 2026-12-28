@@ -119,6 +119,9 @@ dependencies {
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 
+    // Persistent collections for review decisions
+    implementation("org.jetbrains.kotlinx:kotlinx-collections-immutable:0.3.7")
+
     // ONNX Runtime Android
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.23.2")
 

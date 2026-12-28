@@ -4,7 +4,11 @@ import android.content.IntentSender
 import com.duplicatefinder.domain.model.ResolutionReviewItem
 import com.duplicatefinder.domain.model.ScanProgress
 import com.duplicatefinder.presentation.screens.review.FilteredQueue
+import com.duplicatefinder.presentation.screens.review.ListMemo
 import com.duplicatefinder.presentation.screens.review.ReviewProgress
+import kotlinx.collections.immutable.PersistentSet
+import kotlinx.collections.immutable.persistentHashSetOf
+import kotlinx.collections.immutable.plus
 
 data class ResolutionReviewUiState(
     val isScanning: Boolean = false,
@@ -15,21 +19,23 @@ data class ResolutionReviewUiState(
     val reviewMegapixelMin: Float = DEFAULT_REVIEW_MEGAPIXEL_MIN,
     val reviewMegapixelMax: Float = DEFAULT_REVIEW_MEGAPIXEL_MAX,
     val currentIndex: Int = -1,
-    val keptImageIds: Set<Long> = emptySet(),
-    val markedForTrashIds: Set<Long> = emptySet(),
-    val movedToTrashIds: Set<Long> = emptySet(),
+    val keptImageIds: PersistentSet<Long> = persistentHashSetOf(),
+    val markedForTrashIds: PersistentSet<Long> = persistentHashSetOf(),
+    val movedToTrashIds: PersistentSet<Long> = persistentHashSetOf(),
     val pendingBatchIds: Set<Long> = emptySet(),
     val pendingDeleteIntentSender: IntentSender? = null,
     val requiresFolderSelection: Boolean = false,
     val error: String? = null,
     private val filteredQueue: FilteredQueue<ResolutionReviewItem> = FilteredQueue(),
-    private val carriedProgress: ReviewProgress<ResolutionReviewItem> = ReviewProgress.none()
+    private val carriedProgress: ReviewProgress<ResolutionReviewItem> = ReviewProgress.none(),
+    private val largestMegapixels: ListMemo<ResolutionReviewItem, Float> = ListMemo()
 ) {
-    val sliderMegapixelMax: Float
-        get() = maxOf(
+    val sliderMegapixelMax: Float = largestMegapixels.get(resolutionItems) { all ->
+        maxOf(
             DEFAULT_REVIEW_MEGAPIXEL_MAX,
-            resolutionItems.maxOfOrNull { it.megapixels } ?: DEFAULT_REVIEW_MEGAPIXEL_MAX
+            all.maxOfOrNull { it.megapixels } ?: DEFAULT_REVIEW_MEGAPIXEL_MAX
         )
+    }
 
     val filteredResolutionItems: List<ResolutionReviewItem> =
         filteredQueue.get(resolutionItems, reviewMegapixelMin to reviewMegapixelMax) { all ->

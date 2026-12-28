@@ -5,6 +5,9 @@ import com.duplicatefinder.domain.model.ImageQualityItem
 import com.duplicatefinder.domain.model.ScanProgress
 import com.duplicatefinder.presentation.screens.review.FilteredQueue
 import com.duplicatefinder.presentation.screens.review.ReviewProgress
+import kotlinx.collections.immutable.PersistentSet
+import kotlinx.collections.immutable.persistentHashSetOf
+import kotlinx.collections.immutable.plus
 
 data class QualityReviewUiState(
     val isScanning: Boolean = false,
@@ -15,9 +18,9 @@ data class QualityReviewUiState(
     val reviewScoreMin: Int = DEFAULT_REVIEW_SCORE_MIN,
     val reviewScoreMax: Int = DEFAULT_REVIEW_SCORE_MAX,
     val currentIndex: Int = -1,
-    val keptImageIds: Set<Long> = emptySet(),
-    val markedForTrashIds: Set<Long> = emptySet(),
-    val movedToTrashIds: Set<Long> = emptySet(),
+    val keptImageIds: PersistentSet<Long> = persistentHashSetOf(),
+    val markedForTrashIds: PersistentSet<Long> = persistentHashSetOf(),
+    val movedToTrashIds: PersistentSet<Long> = persistentHashSetOf(),
     val pendingBatchIds: Set<Long> = emptySet(),
     val pendingDeleteIntentSender: IntentSender? = null,
     val requiresFolderSelection: Boolean = false,

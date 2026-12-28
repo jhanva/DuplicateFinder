@@ -12,6 +12,9 @@ import com.duplicatefinder.domain.usecase.ScanResolutionImagesUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.math.roundToInt
+import kotlinx.collections.immutable.minus
+import kotlinx.collections.immutable.persistentHashSetOf
+import kotlinx.collections.immutable.plus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,9 +53,9 @@ class ResolutionReviewViewModel @Inject constructor(
                         reviewMegapixelMin = ResolutionReviewUiState.DEFAULT_REVIEW_MEGAPIXEL_MIN,
                         reviewMegapixelMax = ResolutionReviewUiState.DEFAULT_REVIEW_MEGAPIXEL_MAX,
                         currentIndex = -1,
-                        keptImageIds = emptySet(),
-                        markedForTrashIds = emptySet(),
-                        movedToTrashIds = emptySet(),
+                        keptImageIds = persistentHashSetOf(),
+                        markedForTrashIds = persistentHashSetOf(),
+                        movedToTrashIds = persistentHashSetOf(),
                         pendingBatchIds = emptySet(),
                         pendingDeleteIntentSender = null
                     )

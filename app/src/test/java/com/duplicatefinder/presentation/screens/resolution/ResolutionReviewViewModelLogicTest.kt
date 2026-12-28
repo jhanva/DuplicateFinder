@@ -2,6 +2,7 @@ package com.duplicatefinder.presentation.screens.resolution
 
 import com.duplicatefinder.domain.model.ResolutionReviewItem
 import com.duplicatefinder.domain.testImage
+import kotlinx.collections.immutable.persistentHashSetOf
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -17,7 +18,7 @@ class ResolutionReviewViewModelLogicTest {
 
         val resolvedIndex = ResolutionReviewUiState(
             resolutionItems = expandedItems,
-            keptImageIds = emptySet()
+            keptImageIds = persistentHashSetOf()
         ).firstPendingIndex
 
         assertEquals(0, resolvedIndex)
@@ -31,7 +32,7 @@ class ResolutionReviewViewModelLogicTest {
 
         val resolvedIndex = ResolutionReviewUiState(
             resolutionItems = listOf(low, high),
-            keptImageIds = setOf(low.image.id)
+            keptImageIds = persistentHashSetOf(low.image.id)
         ).firstPendingIndex
 
         assertEquals(1, resolvedIndex)

@@ -10,6 +10,10 @@ import com.duplicatefinder.domain.repository.SettingsRepository
 import com.duplicatefinder.domain.usecase.MoveToTrashUseCase
 import com.duplicatefinder.domain.usecase.ScanQualityImagesUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.collections.immutable.minus
+import kotlinx.collections.immutable.persistentHashSetOf
+import kotlinx.collections.immutable.plus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,7 +21,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 @HiltViewModel
 class QualityReviewViewModel @Inject constructor(
@@ -49,9 +52,9 @@ class QualityReviewViewModel @Inject constructor(
                         reviewScoreMin = QualityReviewUiState.DEFAULT_REVIEW_SCORE_MIN,
                         reviewScoreMax = QualityReviewUiState.DEFAULT_REVIEW_SCORE_MAX,
                         currentIndex = -1,
-                        keptImageIds = emptySet(),
-                        markedForTrashIds = emptySet(),
-                        movedToTrashIds = emptySet(),
+                        keptImageIds = persistentHashSetOf(),
+                        markedForTrashIds = persistentHashSetOf(),
+                        movedToTrashIds = persistentHashSetOf(),
                         pendingBatchIds = emptySet(),
                         pendingDeleteIntentSender = null
                     )

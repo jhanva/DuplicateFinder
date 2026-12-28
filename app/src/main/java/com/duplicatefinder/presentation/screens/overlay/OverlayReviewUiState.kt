@@ -5,6 +5,9 @@ import com.duplicatefinder.domain.model.OverlayReviewItem
 import com.duplicatefinder.domain.model.ScanProgress
 import com.duplicatefinder.presentation.screens.review.FilteredQueue
 import com.duplicatefinder.presentation.screens.review.ReviewProgress
+import kotlinx.collections.immutable.PersistentSet
+import kotlinx.collections.immutable.persistentHashSetOf
+import kotlinx.collections.immutable.plus
 
 data class OverlayReviewUiState(
     val isScanning: Boolean = false,
@@ -15,10 +18,10 @@ data class OverlayReviewUiState(
     val minOverlayScore: Float = DEFAULT_MIN_OVERLAY_SCORE,
     val maxOverlayScore: Float = DEFAULT_MAX_OVERLAY_SCORE,
     val currentIndex: Int = -1,
-    val keptImageIds: Set<Long> = emptySet(),
-    val markedForTrashIds: Set<Long> = emptySet(),
-    val movedToTrashIds: Set<Long> = emptySet(),
-    val editedInGalleryIds: Set<Long> = emptySet(),
+    val keptImageIds: PersistentSet<Long> = persistentHashSetOf(),
+    val markedForTrashIds: PersistentSet<Long> = persistentHashSetOf(),
+    val movedToTrashIds: PersistentSet<Long> = persistentHashSetOf(),
+    val editedInGalleryIds: PersistentSet<Long> = persistentHashSetOf(),
     val pendingBatchIds: Set<Long> = emptySet(),
     val pendingDeleteIntentSender: IntentSender? = null,
     val externalEditSession: OverlayExternalEditSession? = null,

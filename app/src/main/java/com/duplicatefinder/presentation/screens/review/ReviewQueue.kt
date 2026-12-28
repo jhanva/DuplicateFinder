@@ -24,6 +24,28 @@ class FilteredQueue<T>(private val wrap: (List<T>) -> List<T> = { it }) {
 }
 
 /**
+ * Memoizes a value derived from one list across UI state copies. A different list
+ * instance computes it again. It is not part of the state identity.
+ */
+class ListMemo<T, R : Any> {
+    private var source: List<T>? = null
+    private var value: R? = null
+
+    fun get(source: List<T>, compute: (List<T>) -> R): R {
+        val cached = value
+        if (cached != null && source === this.source) return cached
+        return compute(source).also {
+            value = it
+            this.source = source
+        }
+    }
+
+    override fun equals(other: Any?): Boolean = other is ListMemo<*, *>
+
+    override fun hashCode(): Int = 0
+}
+
+/**
  * First pending position and reviewed count of one queue under one set of decisions.
  * Decisions only move forward, so each one resumes the search where the previous one
  * stopped. A different queue or decision set does not match and is scanned in full.

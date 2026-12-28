@@ -2,6 +2,7 @@ package com.duplicatefinder.presentation.screens.resolution
 
 import com.duplicatefinder.domain.model.ResolutionReviewItem
 import com.duplicatefinder.domain.testImage
+import kotlinx.collections.immutable.persistentHashSetOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -56,7 +57,7 @@ class ResolutionReviewUiStateTest {
             reviewMegapixelMin = 0f,
             reviewMegapixelMax = 0.5f,
             currentIndex = -1,
-            keptImageIds = setOf(low.image.id)
+            keptImageIds = persistentHashSetOf(low.image.id)
         )
 
         assertEquals(1, state.reviewedCount)

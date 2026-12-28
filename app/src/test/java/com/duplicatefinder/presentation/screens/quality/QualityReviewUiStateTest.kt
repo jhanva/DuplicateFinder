@@ -2,6 +2,7 @@ package com.duplicatefinder.presentation.screens.quality
 
 import com.duplicatefinder.domain.model.ImageQualityItem
 import com.duplicatefinder.domain.testImage
+import kotlinx.collections.immutable.persistentHashSetOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -56,7 +57,7 @@ class QualityReviewUiStateTest {
             reviewScoreMin = 0,
             reviewScoreMax = 40,
             currentIndex = -1,
-            keptImageIds = setOf(low.image.id)
+            keptImageIds = persistentHashSetOf(low.image.id)
         )
 
         assertEquals(1, state.reviewedCount)
