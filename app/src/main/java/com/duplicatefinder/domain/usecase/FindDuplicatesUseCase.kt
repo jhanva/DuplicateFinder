@@ -17,7 +17,8 @@ class FindDuplicatesUseCase @Inject constructor(
 ) {
     suspend operator fun invoke(
         images: List<ImageItem>,
-        scanMode: ScanMode
+        scanMode: ScanMode,
+        similarityThreshold: Float? = null
     ): List<DuplicateGroup> =
         withContext(Dispatchers.Default) {
             val exactDuplicates = imageRepository.findExactDuplicates(images)
@@ -25,7 +26,7 @@ class FindDuplicatesUseCase @Inject constructor(
                 return@withContext exactDuplicates.sortedByDescending { it.potentialSavings }
             }
 
-            val threshold = settingsRepository.similarityThreshold.first()
+            val threshold = similarityThreshold ?: settingsRepository.similarityThreshold.first()
             val similarImages = imageRepository.findSimilarImages(images, threshold)
 
             mergeDuplicateGroups(exactDuplicates, similarImages)

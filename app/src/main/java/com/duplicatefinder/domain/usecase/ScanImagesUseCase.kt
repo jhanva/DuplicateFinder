@@ -56,13 +56,17 @@ class ScanImagesUseCase @Inject constructor(
         // can await all pending Room writes before reporting completion.
         val saveJobs = mutableListOf<Job>()
         var offset = 0
+        // Gallery changes mid-scan shift offsets; never let a photo appear twice,
+        // or it would be reported as a duplicate of itself.
+        val seenIds = HashSet<Long>()
         while (offset < total) {
-            val batch = imageRepository.getImagesBatch(
+            val page = imageRepository.getImagesBatch(
                 folders = folders,
                 limit = BATCH_SIZE,
                 offset = offset
             )
-            if (batch.isEmpty()) break
+            if (page.isEmpty()) break
+            val batch = page.filter { seenIds.add(it.id) }
 
             val cachedHashes = imageRepository.getCachedHashes(batch.map { it.id })
             val hashedBatch = arrayOfNulls<ImageItem>(batch.size)
@@ -108,7 +112,9 @@ class ScanImagesUseCase @Inject constructor(
                                 hashUpdates[index] = ImageHashUpdate(
                                     image = image,
                                     md5Hash = md5,
+                                    // Exact scans skip pHash; keep the cached one.
                                     perceptualHash = pHash
+                                        ?: cachedHash?.perceptualHash?.takeIf { cacheValid }
                                 )
                             }
                         }
@@ -148,7 +154,7 @@ class ScanImagesUseCase @Inject constructor(
                 if (computeSimilar) items else items.filter { it.md5Hash != null }
             }
             finalImages.addAll(filteredBatch)
-            offset += batch.size
+            offset += page.size
         }
 
         saveJobs.joinAll()

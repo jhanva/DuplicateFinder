@@ -8,7 +8,9 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.database.Cursor
+import com.duplicatefinder.domain.model.GalleryFingerprint
 import com.duplicatefinder.domain.model.ImageItem
+import com.duplicatefinder.domain.repository.GalleryFingerprintProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,7 +20,7 @@ import javax.inject.Singleton
 @Singleton
 class MediaStoreDataSource @Inject constructor(
     @ApplicationContext private val context: Context
-) {
+) : GalleryFingerprintProvider {
     private val contentResolver: ContentResolver = context.contentResolver
 
     private val collection: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -43,7 +45,6 @@ class MediaStoreDataSource @Inject constructor(
     suspend fun getAllImages(folders: Set<String> = emptySet()): List<ImageItem> = withContext(Dispatchers.IO) {
         val images = mutableListOf<ImageItem>()
 
-        val sortOrder = "${MediaStore.Images.Media.DATE_MODIFIED} DESC"
         val (selection, selectionArgs) = buildFolderSelection(folders)
 
         contentResolver.query(
@@ -51,7 +52,7 @@ class MediaStoreDataSource @Inject constructor(
             projection,
             selection,
             selectionArgs,
-            sortOrder
+            SORT_ORDER
         )?.use { cursor ->
             while (cursor.moveToNext()) {
                 images.add(cursor.toImageItem())
@@ -70,24 +71,27 @@ class MediaStoreDataSource @Inject constructor(
 
         val images = mutableListOf<ImageItem>()
         val (selection, selectionArgs) = buildFolderSelection(folders)
-        val args = Bundle().apply {
-            putStringArray(
-                ContentResolver.QUERY_ARG_SORT_COLUMNS,
-                arrayOf(MediaStore.Images.Media.DATE_MODIFIED)
-            )
-            putInt(
-                ContentResolver.QUERY_ARG_SORT_DIRECTION,
-                ContentResolver.QUERY_SORT_DIRECTION_DESCENDING
-            )
-            putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
-            putInt(ContentResolver.QUERY_ARG_OFFSET, offset)
-            if (!selection.isNullOrBlank() && selectionArgs != null) {
-                putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
-                putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, selectionArgs)
+        val cursor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val args = Bundle().apply {
+                // QUERY_ARG_SORT_COLUMNS applies the direction to the last column only.
+                putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, SORT_ORDER)
+                putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
+                putInt(ContentResolver.QUERY_ARG_OFFSET, offset)
+                if (!selection.isNullOrBlank() && selectionArgs != null) {
+                    putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+                    putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, selectionArgs)
+                }
             }
+            contentResolver.query(collection, projection, args, null)
+        } else {
+            // Before R the Bundle limit/offset arguments are ignored by MediaStore.
+            val pagedUri = collection.buildUpon()
+                .appendQueryParameter("limit", "$offset,$limit")
+                .build()
+            contentResolver.query(pagedUri, projection, selection, selectionArgs, SORT_ORDER)
         }
 
-        contentResolver.query(collection, projection, args, null)?.use { cursor ->
+        cursor?.use {
             while (cursor.moveToNext()) {
                 images.add(cursor.toImageItem())
             }
@@ -254,6 +258,30 @@ class MediaStoreDataSource @Inject constructor(
             counts
         }
 
+    override suspend fun getGalleryFingerprint(folders: Set<String>): GalleryFingerprint =
+        withContext(Dispatchers.IO) {
+            val (selection, selectionArgs) = buildFolderSelection(folders)
+            val cursor = contentResolver.query(
+                collection,
+                arrayOf(
+                    MediaStore.Images.Media._ID,
+                    MediaStore.Images.Media.DATE_MODIFIED,
+                    MediaStore.Images.Media.SIZE
+                ),
+                selection,
+                selectionArgs,
+                null
+            ) ?: throw IllegalStateException("MediaStore is unavailable.")
+
+            cursor.use {
+                var fingerprint = GalleryFingerprint()
+                while (it.moveToNext()) {
+                    fingerprint = fingerprint.plus(it.getLong(0), it.getLong(1), it.getLong(2))
+                }
+                fingerprint
+            }
+        }
+
     private fun buildFolderSelection(folders: Set<String>): Pair<String?, Array<String>?> {
         if (folders.isEmpty()) return null to null
 
@@ -264,6 +292,8 @@ class MediaStoreDataSource @Inject constructor(
 
     companion object {
         private const val QUERY_BATCH_SIZE = 900
+        private const val SORT_ORDER =
+            "${MediaStore.Images.Media.DATE_MODIFIED} DESC, ${MediaStore.Images.Media._ID} DESC"
     }
 
     private fun Cursor.toImageItem(): ImageItem {

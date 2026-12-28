@@ -6,6 +6,7 @@ import com.duplicatefinder.domain.model.DuplicateGroup
 import com.duplicatefinder.domain.model.FilterCriteria
 import com.duplicatefinder.domain.model.ScanPhase
 import com.duplicatefinder.domain.model.UserConfirmationRequiredException
+import com.duplicatefinder.domain.repository.GalleryFingerprintProvider
 import com.duplicatefinder.domain.repository.ScanResultStore
 import com.duplicatefinder.domain.repository.SettingsRepository
 import com.duplicatefinder.domain.usecase.FilterImagesUseCase
@@ -29,7 +30,8 @@ class DuplicatesViewModel @Inject constructor(
     private val findDuplicatesUseCase: FindDuplicatesUseCase,
     private val filterImagesUseCase: FilterImagesUseCase,
     private val moveToTrashUseCase: MoveToTrashUseCase,
-    private val scanResultStore: ScanResultStore
+    private val scanResultStore: ScanResultStore,
+    private val galleryFingerprintProvider: GalleryFingerprintProvider
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DuplicatesUiState())
@@ -63,9 +65,17 @@ class DuplicatesViewModel @Inject constructor(
                 }
 
                 val scanMode = settingsRepository.scanMode.first()
+                val threshold = settingsRepository.similarityThreshold.first()
+                val fingerprint =
+                    galleryFingerprintProvider.getGalleryFingerprint(selectedFolders)
 
                 if (!forceRescan) {
-                    val snapshot = scanResultStore.get(selectedFolders, scanMode)
+                    val snapshot = scanResultStore.get(
+                        selectedFolders,
+                        scanMode,
+                        threshold,
+                        fingerprint
+                    )
                     if (snapshot != null) {
                         publishGroups(snapshot.groups)
                         return@launch
@@ -84,10 +94,16 @@ class DuplicatesViewModel @Inject constructor(
                         val duplicates = if (images.isEmpty()) {
                             emptyList()
                         } else {
-                            findDuplicatesUseCase(images, scanMode)
+                            findDuplicatesUseCase(images, scanMode, threshold)
                         }
 
-                        scanResultStore.save(duplicates, selectedFolders, scanMode)
+                        scanResultStore.save(
+                            duplicates,
+                            selectedFolders,
+                            scanMode,
+                            threshold,
+                            fingerprint
+                        )
                         settingsRepository.setLastScanSummary(
                             timestamp = System.currentTimeMillis() / 1000,
                             duplicateCount = duplicates.sumOf { it.imageCount - 1 },
@@ -136,9 +152,11 @@ class DuplicatesViewModel @Inject constructor(
 
     fun selectAllDuplicates() {
         _uiState.update { state ->
-            val allDuplicateIds = state.filteredGroups
-                .flatMap { group -> group.duplicates.map { it.id } }
-                .toSet()
+            val allDuplicateIds = buildSet {
+                state.filteredGroups.forEach { group ->
+                    group.duplicates.forEach { add(it.id) }
+                }
+            }
             state.copy(selectedImages = allDuplicateIds)
         }
     }
@@ -191,20 +209,21 @@ class DuplicatesViewModel @Inject constructor(
             _uiState.update { it.copy(isDeleting = true, showDeleteDialog = false) }
 
             try {
-                val selectedIds = _uiState.value.selectedImages.toList()
+                val selectedIds = _uiState.value.selectedImages
                 val imagesToDelete = _uiState.value.duplicateGroups
                     .flatMap { it.images }
                     .filter { it.id in selectedIds }
-                pendingDeleteImageIds = selectedIds.toSet()
+                pendingDeleteImageIds = selectedIds
 
                 val result = moveToTrashUseCase(imagesToDelete)
 
                 result.onSuccess { deletedCount ->
                     if (deletedCount == imagesToDelete.size) {
                         pendingDeleteImageIds = emptySet()
-                        _uiState.update { state ->
-                            val updatedGroups = state.duplicateGroups.mapNotNull { group ->
-                                val remainingImages = group.images.filterNot { it.id in selectedIds }
+                        val updatedGroups =
+                            _uiState.value.duplicateGroups.mapNotNull { group ->
+                                val remainingImages =
+                                    group.images.filterNot { it.id in selectedIds }
                                 if (remainingImages.size >= 2) {
                                     group.copy(
                                         images = remainingImages,
@@ -214,13 +233,17 @@ class DuplicatesViewModel @Inject constructor(
                                 } else null
                             }
 
-                            scanResultStore.updateGroups(updatedGroups)
+                        scanResultStore.updateGroups(
+                            updatedGroups,
+                            imagesToDelete.distinctBy { it.id }
+                        )
 
-                            val filteredUpdated = filterImagesUseCase.invoke(
-                                updatedGroups,
-                                state.filterCriteria
-                            )
+                        val filteredUpdated = filterImagesUseCase(
+                            updatedGroups,
+                            _uiState.value.filterCriteria
+                        )
 
+                        _uiState.update { state ->
                             state.copy(
                                 isDeleting = false,
                                 selectedImages = emptySet(),

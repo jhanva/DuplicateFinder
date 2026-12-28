@@ -1,6 +1,7 @@
 package com.duplicatefinder.domain.usecase
 
 import com.duplicatefinder.domain.BaseImageRepositoryFake
+import com.duplicatefinder.domain.model.CachedImageHashes
 import com.duplicatefinder.domain.model.ImageHashUpdate
 import com.duplicatefinder.domain.model.ImageItem
 import com.duplicatefinder.domain.model.ScanMode
@@ -73,5 +74,58 @@ class ScanImagesUseCaseTest {
         assertEquals(setOf(1L, 2L), finalImages.map { it.id }.toSet())
         assertNull(finalImages.firstOrNull { it.id == 1L }?.perceptualHash)
         assertEquals(2, repo.savedUpdates.size)
+    }
+
+    @Test
+    fun `exact mode keeps the cached perceptual hash when adding a md5`() = runTest {
+        val images = listOf(testImage(id = 1, size = 100), testImage(id = 2, size = 100))
+        val repo = object : BaseImageRepositoryFake() {
+            var savedUpdates: List<ImageHashUpdate> = emptyList()
+
+            override suspend fun getSizeCounts(folders: Set<String>) = mapOf(100L to 2)
+
+            override suspend fun getImagesBatch(folders: Set<String>, limit: Int, offset: Int) =
+                images.drop(offset).take(limit)
+
+            override suspend fun getCachedHashes(imageIds: List<Long>) = images.associate {
+                it.id to CachedImageHashes(null, "p${it.id}", it.dateModified, it.size)
+            }
+
+            override suspend fun calculateMd5Hash(image: ImageItem) = "md5"
+
+            override suspend fun saveHashes(updates: List<ImageHashUpdate>) {
+                savedUpdates = updates
+            }
+        }
+
+        ScanImagesUseCase(repo, StandardTestDispatcher(testScheduler))(ScanMode.EXACT).toList()
+
+        assertEquals(listOf("p1", "p2"), repo.savedUpdates.map { it.perceptualHash })
+    }
+
+    @Test
+    fun `an image repeated across pages is reported once`() = runTest {
+        val first = testImage(id = 1, size = 100)
+        val second = testImage(id = 2, size = 100)
+        val repo = object : BaseImageRepositoryFake() {
+            override suspend fun getSizeCounts(folders: Set<String>) = mapOf(100L to 3)
+
+            // A photo added mid-scan shifts the next page by one row.
+            override suspend fun getImagesBatch(folders: Set<String>, limit: Int, offset: Int) =
+                when (offset) {
+                    0 -> listOf(first, second)
+                    2 -> listOf(second)
+                    else -> emptyList()
+                }
+
+            override suspend fun calculateMd5Hash(image: ImageItem) = "md5"
+        }
+
+        val result = ScanImagesUseCase(repo, StandardTestDispatcher(testScheduler))(ScanMode.EXACT)
+            .toList()
+            .last()
+            .second
+
+        assertEquals(listOf(1L, 2L), result.map { it.id })
     }
 }

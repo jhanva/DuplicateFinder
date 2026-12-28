@@ -1,6 +1,8 @@
 package com.duplicatefinder.domain.repository
 
 import com.duplicatefinder.domain.model.DuplicateGroup
+import com.duplicatefinder.domain.model.GalleryFingerprint
+import com.duplicatefinder.domain.model.ImageItem
 import com.duplicatefinder.domain.model.ScanMode
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -18,31 +20,55 @@ class ScanResultStore @Inject constructor() {
         val groups: List<DuplicateGroup>,
         val folders: Set<String>,
         val scanMode: ScanMode,
+        val similarityThreshold: Float,
+        val fingerprint: GalleryFingerprint,
         val timestampMillis: Long
     )
 
     @Volatile
     private var snapshot: Snapshot? = null
 
-    fun save(groups: List<DuplicateGroup>, folders: Set<String>, scanMode: ScanMode) {
+    /** [fingerprint] must be taken before the scan so changes made during it invalidate. */
+    fun save(
+        groups: List<DuplicateGroup>,
+        folders: Set<String>,
+        scanMode: ScanMode,
+        similarityThreshold: Float,
+        fingerprint: GalleryFingerprint
+    ) {
         snapshot = Snapshot(
             groups = groups,
             folders = folders,
             scanMode = scanMode,
+            similarityThreshold = similarityThreshold,
+            fingerprint = fingerprint,
             timestampMillis = System.currentTimeMillis()
         )
     }
 
-    /** Returns the snapshot only if it matches the requested scan configuration. */
-    fun get(folders: Set<String>, scanMode: ScanMode): Snapshot? {
+    /**
+     * Returns the snapshot only if the scan configuration and the gallery are
+     * unchanged. The threshold is irrelevant to exact-only scans.
+     */
+    fun get(
+        folders: Set<String>,
+        scanMode: ScanMode,
+        similarityThreshold: Float,
+        fingerprint: GalleryFingerprint
+    ): Snapshot? {
         val current = snapshot ?: return null
-        return current.takeIf { it.folders == folders && it.scanMode == scanMode }
+        return current.takeIf {
+            it.folders == folders &&
+                it.scanMode == scanMode &&
+                (scanMode == ScanMode.EXACT || it.similarityThreshold == similarityThreshold) &&
+                it.fingerprint == fingerprint
+        }
     }
 
-    /** Keeps the snapshot in sync after in-place mutations such as deletions. */
-    fun updateGroups(groups: List<DuplicateGroup>) {
+    /** Keeps the snapshot in sync after the app removes [removed] from the gallery. */
+    fun updateGroups(groups: List<DuplicateGroup>, removed: Collection<ImageItem>) {
         val current = snapshot ?: return
-        snapshot = current.copy(groups = groups)
+        snapshot = current.copy(groups = groups, fingerprint = current.fingerprint.minus(removed))
     }
 
     fun clear() {

@@ -5,6 +5,7 @@ import com.duplicatefinder.domain.model.ResolutionScanState
 import com.duplicatefinder.domain.model.ScanPhase
 import com.duplicatefinder.domain.model.ScanProgress
 import com.duplicatefinder.domain.repository.ImageRepository
+import com.duplicatefinder.util.collection.mergeSorted
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -53,21 +54,25 @@ class ScanResolutionImagesUseCase @Inject constructor(
             return@flow
         }
 
-        val finalItems = mutableListOf<ResolutionReviewItem>()
+        var sortedItems = emptyList<ResolutionReviewItem>()
+        val order = compareBy<ResolutionReviewItem> { it.pixelCount }
+        val seenIds = HashSet<Long>()
         var offset = 0
         var processed = 0
 
         while (offset < total) {
-            val batch = imageRepository.getImagesBatch(
+            val page = imageRepository.getImagesBatch(
                 folders = folders,
                 limit = BATCH_SIZE,
                 offset = offset
             )
-            if (batch.isEmpty()) break
+            if (page.isEmpty()) break
+            val batch = page.filter { seenIds.add(it.id) }
 
+            val batchItems = ArrayList<ResolutionReviewItem>(batch.size)
             batch.forEach { image ->
                 ResolutionReviewItem.from(image)?.let { item ->
-                    finalItems.add(item)
+                    batchItems.add(item)
                 }
                 processed += 1
 
@@ -86,6 +91,7 @@ class ScanResolutionImagesUseCase @Inject constructor(
                 }
             }
 
+            sortedItems = mergeSorted(sortedItems, batchItems, order)
             emit(
                 ResolutionScanState(
                     progress = ScanProgress(
@@ -93,17 +99,17 @@ class ScanResolutionImagesUseCase @Inject constructor(
                         current = processed,
                         total = total
                     ),
-                    items = finalItems.sortedBy { it.pixelCount }
+                    items = sortedItems
                 )
             )
 
-            offset += batch.size
+            offset += page.size
         }
 
         emit(
             ResolutionScanState(
                 progress = ScanProgress(ScanPhase.COMPLETE, processed, total),
-                items = finalItems.sortedBy { it.pixelCount }
+                items = sortedItems
             )
         )
     }.flowOn(ioDispatcher)
