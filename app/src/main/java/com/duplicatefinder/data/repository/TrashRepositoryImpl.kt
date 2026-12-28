@@ -9,6 +9,7 @@ import android.os.StatFs
 import android.os.storage.StorageManager
 import android.provider.MediaStore
 import androidx.annotation.RequiresApi
+import androidx.core.net.toUri
 import com.duplicatefinder.data.local.datastore.SettingsDataStore
 import com.duplicatefinder.data.local.db.dao.TrashDao
 import com.duplicatefinder.data.local.db.entities.TrashEntity
@@ -369,7 +370,7 @@ class TrashRepositoryImpl @Inject constructor(
 
     private fun TrashEntity.toDomainModel() = TrashItem(
         id = id,
-        originalUri = Uri.parse(originalUri),
+        originalUri = originalUri.toUri(),
         originalPath = originalPath,
         trashPath = trashPath,
         name = name,
