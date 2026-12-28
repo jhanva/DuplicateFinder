@@ -1,8 +1,9 @@
 package com.duplicatefinder.presentation.screens.overlay
 
+import com.duplicatefinder.domain.model.OverlayReviewItem
 import com.duplicatefinder.domain.testImage
 import com.duplicatefinder.domain.testOverlayDetection
-import com.duplicatefinder.domain.model.OverlayReviewItem
+import kotlinx.collections.immutable.persistentHashSetOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -33,7 +34,7 @@ class OverlayReviewUiStateTest {
             isScanning = false,
             overlayItems = listOf(item),
             currentIndex = -1,
-            editedInGalleryIds = setOf(item.image.id)
+            editedInGalleryIds = persistentHashSetOf(item.image.id)
         )
 
         assertTrue(state.isReviewComplete)
@@ -44,7 +45,7 @@ class OverlayReviewUiStateTest {
         val item = overlayItem(id = 1, score = 0.95f)
         val state = OverlayReviewUiState(
             overlayItems = listOf(item),
-            editedInGalleryIds = setOf(item.image.id)
+            editedInGalleryIds = persistentHashSetOf(item.image.id)
         )
 
         assertEquals(1, state.reviewedCount)

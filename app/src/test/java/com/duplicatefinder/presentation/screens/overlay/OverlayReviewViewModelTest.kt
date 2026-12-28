@@ -301,6 +301,48 @@ class OverlayReviewViewModelTest {
         assertEquals(null, viewModel.uiState.value.pendingDeleteIntentSender)
     }
 
+    @Test
+    fun `failure after partial results stays incomplete and keeps them reviewable`() = runTest(dispatcher) {
+        val first = testImage(id = 1, size = 100)
+        val second = testImage(id = 2, size = 100)
+        val imageRepository = object : BaseImageRepositoryFake() {
+            override suspend fun getImageCount(folders: Set<String>): Int = 2
+            override suspend fun getImagesBatch(
+                folders: Set<String>,
+                limit: Int,
+                offset: Int
+            ) = listOf(if (offset == 0) first else second)
+        }
+        val overlayRepository = object : BaseOverlayRepositoryFake() {
+            override suspend fun detectOverlayCandidates(
+                images: List<ImageItem>,
+                modelVersion: String
+            ) = if (images.single().id == first.id) {
+                listOf(testOverlayDetection(first, score = 0.95f, modelVersion = modelVersion))
+            } else {
+                // Real inference suspends, letting earlier progress reach the UI.
+                kotlinx.coroutines.delay(1)
+                throw IllegalStateException("model failed")
+            }
+        }
+        val viewModel = createViewModel(
+            imageRepository = imageRepository,
+            overlayRepository = overlayRepository
+        )
+
+        viewModel.startReview()
+        advanceUntilIdle()
+        viewModel.clearError()
+
+        assertTrue(viewModel.uiState.value.isScanIncomplete)
+        assertEquals(first.id, viewModel.uiState.value.currentItem?.image?.id)
+
+        viewModel.keepCurrent()
+
+        assertTrue(viewModel.uiState.value.isReviewComplete)
+        assertTrue(viewModel.uiState.value.isScanIncomplete)
+    }
+
     private var deleteConfirmed = false
 
     private fun createViewModel(

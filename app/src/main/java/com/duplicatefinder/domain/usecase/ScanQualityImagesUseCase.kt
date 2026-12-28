@@ -6,6 +6,7 @@ import com.duplicatefinder.domain.model.QualityScanState
 import com.duplicatefinder.domain.model.ScanPhase
 import com.duplicatefinder.domain.model.ScanProgress
 import com.duplicatefinder.domain.repository.ImageRepository
+import com.duplicatefinder.util.collection.mergeSorted
 import com.duplicatefinder.domain.repository.QualityRepository
 import com.duplicatefinder.util.image.ImageQualityScorer
 import kotlinx.coroutines.CoroutineDispatcher
@@ -63,16 +64,19 @@ class ScanQualityImagesUseCase @Inject constructor(
         }
 
         val completed = AtomicInteger(0)
-        val finalItems = mutableListOf<ImageQualityItem>()
+        var sortedItems = emptyList<ImageQualityItem>()
+        val order = compareBy<ImageQualityItem> { it.qualityScore }
+        val seenIds = HashSet<Long>()
         var offset = 0
 
         while (offset < total) {
-            val batch = imageRepository.getImagesBatch(
+            val page = imageRepository.getImagesBatch(
                 folders = folders,
                 limit = BATCH_SIZE,
                 offset = offset
             )
-            if (batch.isEmpty()) break
+            if (page.isEmpty()) break
+            val batch = page.filter { seenIds.add(it.id) }
 
             val cachedQuality = qualityRepository.getCachedQualities(batch.map { it.id })
             val processedItems = arrayOfNulls<ImageQualityItem>(batch.size)
@@ -149,7 +153,7 @@ class ScanQualityImagesUseCase @Inject constructor(
                 qualityRepository.saveQualityScores(updatesToSave)
             }
 
-            finalItems.addAll(processedItems.filterNotNull())
+            sortedItems = mergeSorted(sortedItems, processedItems.filterNotNull(), order)
 
             send(
                 QualityScanState(
@@ -158,17 +162,17 @@ class ScanQualityImagesUseCase @Inject constructor(
                         current = completed.get(),
                         total = total
                     ),
-                    items = finalItems.sortedBy { it.qualityScore }
+                    items = sortedItems
                 )
             )
 
-            offset += batch.size
+            offset += page.size
         }
 
         send(
             QualityScanState(
                 progress = ScanProgress(ScanPhase.COMPLETE, total, total),
-                items = finalItems.sortedBy { it.qualityScore }
+                items = sortedItems
             )
         )
     }.flowOn(ioDispatcher)

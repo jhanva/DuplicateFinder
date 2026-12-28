@@ -37,13 +37,6 @@ class SettingsViewModel @Inject constructor(
             initialValue = false
         )
 
-    val excludedFolders: StateFlow<Set<String>> = settingsRepository.excludedFolders
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptySet()
-        )
-
     val scanMode: StateFlow<ScanMode> = settingsRepository.scanMode
         .stateIn(
             scope = viewModelScope,
@@ -66,20 +59,6 @@ class SettingsViewModel @Inject constructor(
     fun setDarkMode(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepository.setDarkMode(enabled)
-        }
-    }
-
-    fun addExcludedFolder(folder: String) {
-        viewModelScope.launch {
-            val current = excludedFolders.value
-            settingsRepository.setExcludedFolders(current + folder)
-        }
-    }
-
-    fun removeExcludedFolder(folder: String) {
-        viewModelScope.launch {
-            val current = excludedFolders.value
-            settingsRepository.setExcludedFolders(current - folder)
         }
     }
 

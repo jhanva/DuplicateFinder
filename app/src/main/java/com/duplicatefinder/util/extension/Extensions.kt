@@ -18,11 +18,6 @@ fun Long.formatDate(pattern: String = "MMM dd, yyyy"): String {
     return formatter.format(Date(this * 1000))
 }
 
-fun Long.formatDateTime(pattern: String = "MMM dd, yyyy HH:mm"): String {
-    val formatter = SimpleDateFormat(pattern, Locale.getDefault())
-    return formatter.format(Date(this * 1000))
-}
-
 fun Long.toRelativeTimeString(): String {
     val now = System.currentTimeMillis()
     val diffMs = now - this
@@ -39,17 +34,6 @@ fun Long.toRelativeTimeString(): String {
         minutes > 0 -> "$minutes minute${if (minutes > 1) "s" else ""} ago"
         else -> "Just now"
     }
-}
-
-fun String.truncateMiddle(maxLength: Int): String {
-    if (length <= maxLength) return this
-
-    val keepLength = (maxLength - 3) / 2
-    return "${take(keepLength)}...${takeLast(keepLength)}"
-}
-
-fun Float.toPercentageString(): String {
-    return String.format(Locale.US, "%.0f%%", this * 100)
 }
 
 fun Float.formatMegapixels(): String {

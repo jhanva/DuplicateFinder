@@ -45,25 +45,7 @@ class ImageProcessor @Inject constructor(
             }
         }
 
-    suspend fun getImageDimensions(uri: Uri): Pair<Int, Int>? = withContext(Dispatchers.IO) {
-        try {
-            val options = BitmapFactory.Options().apply {
-                inJustDecodeBounds = true
-            }
-
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, options)
-            }
-
-            if (options.outWidth > 0 && options.outHeight > 0) {
-                options.outWidth to options.outHeight
-            } else null
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    private fun calculateSampleSize(
+    internal fun calculateSampleSize(
         width: Int,
         height: Int,
         reqWidth: Int,
@@ -82,10 +64,18 @@ class ImageProcessor @Inject constructor(
             }
         }
 
+        // Panoramas keep a short side near the request, so also bound total pixels.
+        val maxPixels = reqWidth.toLong() * reqHeight * MAX_PIXELS_FACTOR
+        while ((width / sampleSize).toLong() * (height / sampleSize) > maxPixels) {
+            sampleSize *= 2
+        }
+
         return sampleSize
     }
 
     companion object {
         private const val DEFAULT_THUMBNAIL_SIZE = 256
+        // Leaves aspect ratios up to 16:9 unchanged.
+        private const val MAX_PIXELS_FACTOR = 8
     }
 }

@@ -6,7 +6,6 @@ import com.duplicatefinder.R
 import com.duplicatefinder.data.local.datastore.SettingsDataStore
 import com.duplicatefinder.data.media.MediaStoreDataSource
 import com.duplicatefinder.presentation.screens.overlay.SamsungGalleryEditIntentFactory
-import com.duplicatefinder.util.hash.DifferenceHashCalculator
 import com.duplicatefinder.util.hash.MD5HashCalculator
 import com.duplicatefinder.util.hash.PerceptualHashCalculator
 import com.duplicatefinder.util.image.ImageProcessor
@@ -52,14 +51,6 @@ object AppModule {
         @ApplicationContext context: Context
     ): PerceptualHashCalculator {
         return PerceptualHashCalculator(context)
-    }
-
-    @Provides
-    @Singleton
-    fun provideDifferenceHashCalculator(
-        @ApplicationContext context: Context
-    ): DifferenceHashCalculator {
-        return DifferenceHashCalculator(context)
     }
 
     @Provides

@@ -4,26 +4,14 @@
 
     <!-- Navigation -->
     <string name="nav_home">Home</string>
-    <string name="nav_scan">Scan</string>
-    <string name="nav_duplicates">Duplicates</string>
-    <string name="nav_trash">Trash</string>
-    <string name="nav_settings">Settings</string>
 
     <!-- Home Screen -->
     <string name="home_title">Find Duplicates</string>
-    <string name="home_subtitle">Free up space by removing duplicate photos</string>
     <string name="home_start_scan">Start Scan</string>
-    <string name="home_total_images">Total Images</string>
-    <string name="home_duplicates_found">Duplicates Found</string>
-    <string name="home_space_recoverable">Space Recoverable</string>
-    <string name="home_last_scan">Last Scan</string>
-    <string name="home_never_scanned">Never</string>
-    <string name="home_scan_folders">Folders to Scan</string>
     <string name="home_scan_folders_none">No folders selected</string>
     <string name="home_scan_folders_not_found">No folders detected yet. Tap refresh.</string>
     <string name="home_scan_folders_select">Select Folders</string>
     <string name="home_scan_folders_refresh">Refresh Folders</string>
-    <string name="home_scan_folders_required">Select at least one folder to start scanning.</string>
     <string name="home_exact_only_title">Exact only</string>
     <string name="home_exact_only_subtitle">Faster scan, ignores similar matches</string>
     <string name="home_review_quality">Review Image Quality</string>
@@ -46,11 +34,7 @@
 
     <!-- Scan Screen -->
     <string name="scan_title">Scanning</string>
-    <string name="scan_loading">Loading images…</string>
-    <string name="scan_hashing">Calculating hashes…</string>
-    <string name="scan_comparing">Finding duplicates…</string>
     <string name="scan_complete">Scan Complete</string>
-    <string name="scan_progress">%1$d of %2$d</string>
     <string name="scan_cancel">Cancel</string>
     <string name="scan_view_results">View Results</string>
     <string name="scan_select_folders_title">Select folders to scan</string>
@@ -65,9 +49,12 @@
     <string name="quality_pause">Pause review</string>
     <string name="quality_resume">Resume review</string>
     <string name="quality_filter_title">Review range</string>
-    <string name="quality_filter_description">Only images with score between %1$d and %2$d will appear in the queue.</string>
+    <string name="quality_filter_description">Only images with a score in this range will appear in the queue: %1$d-%2$d.</string>
     <string name="quality_filter_range_value">%1$d-%2$d/100</string>
-    <string name="quality_filter_showing">Showing %1$d of %2$d scanned images</string>
+    <plurals name="quality_filter_showing">
+        <item quantity="one">Showing %1$d of %2$d scanned image</item>
+        <item quantity="other">Showing %1$d of %2$d scanned images</item>
+    </plurals>
     <string name="quality_filter_empty_title">No images match the current filter</string>
     <string name="quality_filter_empty_subtitle">Adjust the score range to include more images in this review.</string>
     <string name="quality_review_progress">Image %1$d of %2$d</string>
@@ -92,9 +79,12 @@
     <string name="overlay_pause">Pause review</string>
     <string name="overlay_resume">Resume review</string>
     <string name="overlay_filter_title">Overlay score range</string>
-    <string name="overlay_filter_description">Only candidates scored between %1$d and %2$d will appear in the queue.</string>
+    <string name="overlay_filter_description">Only candidates with a score in this range will appear in the queue: %1$d-%2$d.</string>
     <string name="overlay_filter_range_value">%1$d-%2$d/100</string>
-    <string name="overlay_filter_showing">Showing %1$d of %2$d detected candidates</string>
+    <plurals name="overlay_filter_showing">
+        <item quantity="one">Showing %1$d of %2$d detected candidate</item>
+        <item quantity="other">Showing %1$d of %2$d detected candidates</item>
+    </plurals>
     <string name="overlay_filter_empty_title">No images match the current score range</string>
     <string name="overlay_filter_empty_subtitle">Lower the minimum score to review more possible overlays.</string>
     <string name="overlay_review_progress">Image %1$d of %2$d</string>
@@ -115,6 +105,10 @@
     <string name="overlay_summary_pending">Pending in batch: %1$d</string>
     <string name="overlay_no_results_title">No watermark candidates found</string>
     <string name="overlay_no_results_subtitle">No images in the selected folders crossed the current overlay threshold.</string>
+    <string name="overlay_scan_failed_title">Watermark analysis failed</string>
+    <string name="overlay_scan_failed_subtitle">The scan did not finish. Go back and try again.</string>
+    <string name="overlay_scan_incomplete_message">Analysis incomplete: the scan stopped early. Only partial results are shown.</string>
+    <string name="overlay_review_partial_title">Partial results reviewed</string>
     <string name="overlay_select_folders_message">Choose at least one folder in Home and try again.</string>
 
     <!-- Resolution Review -->
@@ -122,7 +116,10 @@
     <string name="resolution_filter_title">Megapixel range</string>
     <string name="resolution_filter_description">Only images between %1$.1f MP and %2$.1f MP will appear in the queue.</string>
     <string name="resolution_filter_range_value">%1$.1f-%2$.1f MP</string>
-    <string name="resolution_filter_showing">Showing %1$d of %2$d scanned images</string>
+    <plurals name="resolution_filter_showing">
+        <item quantity="one">Showing %1$d of %2$d scanned image</item>
+        <item quantity="other">Showing %1$d of %2$d scanned images</item>
+    </plurals>
     <string name="resolution_filter_empty_title">No images match the current range</string>
     <string name="resolution_filter_empty_subtitle">Increase the megapixel range to review more images.</string>
     <string name="resolution_review_progress">Image %1$d of %2$d</string>
@@ -143,25 +140,29 @@
     <string name="duplicates_title">Duplicates</string>
     <string name="duplicates_empty">No duplicates found</string>
     <string name="duplicates_select_folders">Select folders to scan from the Home screen</string>
-    <string name="duplicates_groups">%1$d groups found</string>
+    <plurals name="duplicates_groups">
+        <item quantity="one">%1$d group found</item>
+        <item quantity="other">%1$d groups found</item>
+    </plurals>
     <string name="duplicates_select_all">Select All</string>
     <string name="duplicates_deselect_all">Deselect All</string>
     <string name="duplicates_delete_selected">Delete Selected</string>
-    <string name="duplicates_exact_match">Exact Match</string>
-    <string name="duplicates_similar">Similar</string>
-    <string name="duplicates_similarity">%1$.0f%% Similar</string>
-    <string name="duplicates_keep_original">Keep Original</string>
     <string name="duplicates_potential_savings">Potential savings: %1$s</string>
 
     <!-- Trash Screen -->
     <string name="trash_title">Trash</string>
     <string name="trash_empty">Trash is empty</string>
-    <string name="trash_items">%1$d items</string>
+    <plurals name="trash_items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
     <string name="trash_restore">Restore</string>
     <string name="trash_delete_permanently">Delete Permanently</string>
     <string name="trash_empty_trash">Empty Trash</string>
-    <string name="trash_auto_delete">Items will be deleted after %1$d days</string>
-    <string name="trash_deleted_on">Deleted on %1$s</string>
+    <plurals name="trash_auto_delete">
+        <item quantity="one">Items will be deleted after %1$d day</item>
+        <item quantity="other">Items will be deleted after %1$d days</item>
+    </plurals>
 
     <!-- Settings Screen -->
     <string name="settings_title">Settings</string>
@@ -170,28 +171,34 @@
     <string name="settings_similarity_description">Images with similarity above this will be marked as duplicates</string>
     <string name="settings_find_similar">Find similar images</string>
     <string name="settings_find_similar_description">Disable for the fastest scan (exact duplicates only)</string>
-    <string name="settings_include_folders">Include Folders</string>
-    <string name="settings_exclude_folders">Exclude Folders</string>
     <string name="settings_trash_options">Trash Options</string>
     <string name="settings_auto_delete_days">Auto-delete after days</string>
     <string name="settings_appearance">Appearance</string>
     <string name="settings_dark_mode">Dark Mode</string>
     <string name="settings_about">About</string>
-    <string name="settings_version">Version %1$s</string>
     <string name="settings_about_version_label">Version</string>
     <string name="settings_about_author_label">Author</string>
     <string name="settings_about_author_name">jhanva</string>
 
     <!-- Dialogs -->
     <string name="dialog_delete_title">Move to Trash?</string>
-    <string name="dialog_delete_message">%1$d images will be moved to trash. You can restore them before they are auto-deleted.</string>
+    <plurals name="dialog_delete_message">
+        <item quantity="one">%1$d image will be moved to trash. You can restore it before it is auto-deleted.</item>
+        <item quantity="other">%1$d images will be moved to trash. You can restore them before they are auto-deleted.</item>
+    </plurals>
     <string name="dialog_delete_confirm">Move to Trash</string>
     <string name="dialog_delete_permanent_title">Delete Permanently?</string>
-    <string name="dialog_delete_permanent_message">%1$d images will be permanently deleted. This action cannot be undone.</string>
+    <plurals name="dialog_delete_permanent_message">
+        <item quantity="one">%1$d image will be permanently deleted. This action cannot be undone.</item>
+        <item quantity="other">%1$d images will be permanently deleted. This action cannot be undone.</item>
+    </plurals>
     <string name="dialog_delete_permanent_confirm">Delete</string>
     <string name="dialog_cancel">Cancel</string>
     <string name="dialog_restore_title">Restore Images?</string>
-    <string name="dialog_restore_message">%1$d images will be restored to their original location.</string>
+    <plurals name="dialog_restore_message">
+        <item quantity="one">%1$d image will be restored to its original location.</item>
+        <item quantity="other">%1$d images will be restored to their original location.</item>
+    </plurals>
     <string name="dialog_restore_confirm">Restore</string>
 
     <!-- Filters -->
@@ -200,10 +207,6 @@
     <string name="filter_match_exact">Exact</string>
     <string name="filter_match_similar">Similar</string>
     <string name="filter_match_both">Both</string>
-    <string name="filter_folders">Folders</string>
-    <string name="filter_date_range">Date Range</string>
-    <string name="filter_size">File Size</string>
-    <string name="filter_type">File Type</string>
     <string name="filter_apply">Apply</string>
     <string name="filter_reset">Reset</string>
 
@@ -215,12 +218,5 @@
 
     <!-- Errors -->
     <string name="error_generic">Something went wrong</string>
-    <string name="error_no_images">No images found</string>
     <string name="error_scan_failed">Scan failed</string>
-
-    <!-- File sizes -->
-    <string name="size_bytes">%1$d B</string>
-    <string name="size_kb">%1$.1f KB</string>
-    <string name="size_mb">%1$.1f MB</string>
-    <string name="size_gb">%1$.2f GB</string>
 </resources>

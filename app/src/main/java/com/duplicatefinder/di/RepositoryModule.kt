@@ -1,5 +1,6 @@
 package com.duplicatefinder.di
 
+import com.duplicatefinder.data.media.MediaStoreDataSource
 import com.duplicatefinder.data.repository.ImageRepositoryImpl
 import com.duplicatefinder.data.repository.OverlayModelAssetInstaller
 import com.duplicatefinder.data.repository.OverlayModelAssetInstallerImpl
@@ -8,6 +9,7 @@ import com.duplicatefinder.data.repository.OverlayRepositoryImpl
 import com.duplicatefinder.data.repository.QualityRepositoryImpl
 import com.duplicatefinder.data.repository.SettingsRepositoryImpl
 import com.duplicatefinder.data.repository.TrashRepositoryImpl
+import com.duplicatefinder.domain.repository.GalleryFingerprintProvider
 import com.duplicatefinder.domain.repository.ImageRepository
 import com.duplicatefinder.domain.repository.OverlayModelBundleRepository
 import com.duplicatefinder.domain.repository.OverlayRepository
@@ -23,6 +25,12 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class RepositoryModule {
+
+    @Binds
+    @Singleton
+    abstract fun bindGalleryFingerprintProvider(
+        impl: MediaStoreDataSource
+    ): GalleryFingerprintProvider
 
     @Binds
     @Singleton

@@ -7,14 +7,16 @@ import ai.onnxruntime.TensorInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import com.duplicatefinder.domain.model.DetectionStage
 import com.duplicatefinder.domain.model.OverlayModelExecutionException
 import com.duplicatefinder.domain.model.OverlayRegion
+import com.duplicatefinder.domain.repository.OverlayDetectorOutputFormat
 import com.duplicatefinder.domain.repository.OverlayModelBundleInfo
 import com.duplicatefinder.domain.repository.OverlayTensorRange
 import java.io.File
 import java.nio.FloatBuffer
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
@@ -28,8 +30,10 @@ class OverlayOnnxRuntime @Inject constructor(
 ) {
 
     private val environment: OrtEnvironment = OrtEnvironment.getEnvironment()
-    private val sessionCache = ConcurrentHashMap<OverlayOnnxSessionCacheKey, OrtSession>()
-    private val sessionKeysByPath = ConcurrentHashMap<String, OverlayOnnxSessionCacheKey>()
+    private val sessionCache = OverlaySessionCache(
+        newOptions = { OrtSession.SessionOptions() },
+        createSession = { path, options -> environment.createSession(path, options) }
+    )
 
     fun analyze(
         sourceBitmap: Bitmap,
@@ -55,6 +59,7 @@ class OverlayOnnxRuntime @Inject constructor(
                         )
                     val values = outputTensor.readFloatArray()
                     val shape = (outputTensor.info as TensorInfo).shape
+                    requireDecodableOutput(values, shape, bundleInfo.onnx.detector.outputFormat)
                     val squareRegions = OverlayOnnxPostProcessor.decodeDetectorOutput(
                         values = values,
                         shape = shape,
@@ -105,15 +110,7 @@ class OverlayOnnxRuntime @Inject constructor(
     }
 
     private fun loadSession(relativePath: String): OrtSession {
-        val file = File(bundleDir, relativePath.substringAfterLast('/'))
-        val sessionKey = file.toSessionCacheKey()
-        val previousKey = sessionKeysByPath.put(file.absolutePath, sessionKey)
-        if (previousKey != null && previousKey != sessionKey) {
-            sessionCache.remove(previousKey)?.closeQuietly()
-        }
-        return sessionCache.getOrPut(sessionKey) {
-            environment.createSession(file.absolutePath, OrtSession.SessionOptions())
-        }
+        return sessionCache.get(File(bundleDir, relativePath.substringAfterLast('/')))
     }
 
     private fun refineRegions(
@@ -364,8 +361,8 @@ class OverlayOnnxRuntime @Inject constructor(
         )
         val scaledWidth = max(1, (bitmap.width * scale).roundToInt())
         val scaledHeight = max(1, (bitmap.height * scale).roundToInt())
-        val scaledBitmap = Bitmap.createScaledBitmap(bitmap, scaledWidth, scaledHeight, true)
-        val squareBitmap = Bitmap.createBitmap(safeTarget, safeTarget, Bitmap.Config.ARGB_8888)
+        val scaledBitmap = bitmap.scale(scaledWidth, scaledHeight)
+        val squareBitmap = createBitmap(safeTarget, safeTarget)
         Canvas(squareBitmap).drawBitmap(
             scaledBitmap,
             ((safeTarget - scaledWidth) / 2f),
@@ -375,8 +372,6 @@ class OverlayOnnxRuntime @Inject constructor(
         scaledBitmap.recycle()
         return PreparedSquareBitmap(
             squareBitmap = squareBitmap,
-            originalWidth = bitmap.width,
-            originalHeight = bitmap.height,
             contentWidth = scaledWidth,
             contentHeight = scaledHeight,
             offsetX = (safeTarget - scaledWidth) / 2,
@@ -386,8 +381,6 @@ class OverlayOnnxRuntime @Inject constructor(
 
     private data class PreparedSquareBitmap(
         val squareBitmap: Bitmap,
-        val originalWidth: Int,
-        val originalHeight: Int,
         val contentWidth: Int,
         val contentHeight: Int,
         val offsetX: Int,
@@ -421,22 +414,6 @@ class OverlayOnnxRuntime @Inject constructor(
             }
         }
 
-        fun restoreBitmap(squareOutput: Bitmap): Bitmap {
-            val cropped = Bitmap.createBitmap(
-                squareOutput,
-                offsetX.coerceIn(0, squareOutput.width - 1),
-                offsetY.coerceIn(0, squareOutput.height - 1),
-                contentWidth.coerceIn(1, squareOutput.width - offsetX),
-                contentHeight.coerceIn(1, squareOutput.height - offsetY)
-            )
-            if (cropped.width == originalWidth && cropped.height == originalHeight) {
-                return cropped
-            }
-            val restored = Bitmap.createScaledBitmap(cropped, originalWidth, originalHeight, true)
-            cropped.recycle()
-            return restored
-        }
-
         private fun Float.toNormalized(contentSize: Int): Float {
             if (contentSize <= 0) return 0f
             return (this / contentSize.toFloat()).coerceIn(0f, 1f)
@@ -453,6 +430,46 @@ class OverlayOnnxRuntime @Inject constructor(
         val width: Int,
         val height: Int
     )
+}
+
+/** An unreadable heatmap must not be reported as an image without overlays. */
+internal fun requireDecodableOutput(
+    values: FloatArray,
+    shape: LongArray,
+    outputFormat: OverlayDetectorOutputFormat
+) {
+    if (outputFormat != OverlayDetectorOutputFormat.HEATMAP) return
+    val height = shape.getOrNull(shape.size - 2) ?: 0L
+    val width = shape.getOrNull(shape.size - 1) ?: 0L
+    if (height <= 0L || width <= 0L || values.size < height * width) {
+        throw OverlayModelExecutionException(
+            "Overlay model returned an unreadable detection output."
+        )
+    }
+}
+
+/**
+ * Keeps one session per model file. Creation is synchronized because detection
+ * workers request the same session at once and each creation loads the model.
+ */
+internal class OverlaySessionCache<O : AutoCloseable, S : AutoCloseable>(
+    private val newOptions: () -> O,
+    private val createSession: (String, O) -> S
+) {
+    private val sessions = HashMap<String, Pair<OverlayOnnxSessionCacheKey, S>>()
+
+    @Synchronized
+    fun get(file: File): S {
+        val key = file.toSessionCacheKey()
+        sessions[key.absolutePath]?.let { (cachedKey, session) ->
+            if (cachedKey == key) return session
+            sessions.remove(key.absolutePath)
+            runCatching { session.close() }
+        }
+        val session = newOptions().use { options -> createSession(key.absolutePath, options) }
+        sessions[key.absolutePath] = key to session
+        return session
+    }
 }
 
 internal data class OverlayOnnxSessionCacheKey(
@@ -487,8 +504,4 @@ internal fun buildMobileSamBoxPrompt(
         pointCoords = floatArrayOf(left, top, right, bottom),
         pointLabels = floatArrayOf(2f, 3f)
     )
-}
-
-private fun OrtSession.closeQuietly() {
-    runCatching { close() }
 }

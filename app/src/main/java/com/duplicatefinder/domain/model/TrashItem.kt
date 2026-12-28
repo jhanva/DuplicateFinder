@@ -19,7 +19,4 @@ data class TrashItem(
             val remaining = expiresAt - now
             return (remaining / (24 * 60 * 60 * 1000)).toInt().coerceAtLeast(0)
         }
-
-    val isExpired: Boolean
-        get() = System.currentTimeMillis() >= expiresAt
 }

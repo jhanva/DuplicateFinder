@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.duplicatefinder.domain.model.ScanPhase
 import com.duplicatefinder.domain.model.ScanProgress
+import com.duplicatefinder.domain.repository.GalleryFingerprintProvider
 import com.duplicatefinder.domain.repository.ScanResultStore
 import com.duplicatefinder.domain.repository.SettingsRepository
 import com.duplicatefinder.domain.usecase.FindDuplicatesUseCase
@@ -23,7 +24,8 @@ class ScanViewModel @Inject constructor(
     private val scanImagesUseCase: ScanImagesUseCase,
     private val findDuplicatesUseCase: FindDuplicatesUseCase,
     private val settingsRepository: SettingsRepository,
-    private val scanResultStore: ScanResultStore
+    private val scanResultStore: ScanResultStore,
+    private val galleryFingerprintProvider: GalleryFingerprintProvider
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ScanUiState())
@@ -56,6 +58,10 @@ class ScanViewModel @Inject constructor(
                     return@launch
                 }
 
+                val threshold = settingsRepository.similarityThreshold.first()
+                val fingerprint =
+                    galleryFingerprintProvider.getGalleryFingerprint(selectedFolders)
+
                 scanImagesUseCase(scanMode, selectedFolders).collect { (progress, images) ->
                     _uiState.update { it.copy(scanProgress = progress) }
 
@@ -69,10 +75,16 @@ class ScanViewModel @Inject constructor(
                         val duplicateGroups = if (images.isEmpty()) {
                             emptyList()
                         } else {
-                            findDuplicatesUseCase(images, scanMode)
+                            findDuplicatesUseCase(images, scanMode, threshold)
                         }
 
-                        scanResultStore.save(duplicateGroups, selectedFolders, scanMode)
+                        scanResultStore.save(
+                            duplicateGroups,
+                            selectedFolders,
+                            scanMode,
+                            threshold,
+                            fingerprint
+                        )
 
                         val totalDuplicates = duplicateGroups.sumOf { it.imageCount - 1 }
                         val potentialSavings = duplicateGroups.sumOf { it.potentialSavings }
@@ -114,7 +126,6 @@ class ScanViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        super.onCleared()
         scanJob?.cancel()
     }
 }

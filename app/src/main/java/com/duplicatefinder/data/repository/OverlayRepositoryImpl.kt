@@ -8,12 +8,16 @@ import com.duplicatefinder.domain.model.DetectionStage
 import com.duplicatefinder.domain.model.ImageItem
 import com.duplicatefinder.domain.model.OverlayDetection
 import com.duplicatefinder.domain.model.OverlayKind
+import com.duplicatefinder.domain.model.OverlayModelExecutionException
 import com.duplicatefinder.domain.model.OverlayRegion
 import com.duplicatefinder.domain.repository.OverlayModelBundleRepository
 import com.duplicatefinder.domain.repository.OverlayRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -30,6 +34,8 @@ class OverlayRepositoryImpl @Inject constructor(
     private val overlayModelBundleRepository: OverlayModelBundleRepository,
     private val overlayOnnxRuntime: OverlayOnnxRuntime
 ) : OverlayRepository {
+
+    internal var bitmapDecoder: (ImageItem) -> android.graphics.Bitmap? = ::decodeAnalysisBitmap
 
     override suspend fun getCachedDetections(
         images: List<ImageItem>,
@@ -66,15 +72,18 @@ class OverlayRepositoryImpl @Inject constructor(
         // peak bitmap/tensor memory bounded even on 8-core devices.
         val results = arrayOfNulls<OverlayDetection>(images.size)
         val nextIndex = AtomicInteger(0)
+        // awaitAll, not joinAll: a CancellationException thrown inside a worker
+        // must reach the caller instead of ending that worker silently.
         List(detectionParallelism()) {
-            launch {
+            async {
                 while (true) {
+                    ensureActive()
                     val index = nextIndex.getAndIncrement()
                     if (index >= images.size) break
                     results[index] = detectOverlay(images[index], modelVersion, activeBundle)
                 }
             }
-        }.joinAll()
+        }.awaitAll()
 
         results.filterNotNull()
     }
@@ -106,12 +115,26 @@ class OverlayRepositoryImpl @Inject constructor(
         modelVersion: String,
         activeBundle: com.duplicatefinder.domain.repository.OverlayModelBundleInfo?
     ): OverlayDetection? {
-        val analysis = runCatching {
+        // Only per-image failures are skipped. A model failure affects every
+        // image and must surface instead of looking like "nothing detected".
+        val analysis = try {
             analyzeImageContent(
                 image = image,
                 activeBundle = activeBundle
             )
-        }.getOrNull() ?: return null
+        } catch (error: OverlayModelExecutionException) {
+            throw error
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            return null
+        } catch (error: OutOfMemoryError) {
+            // Reported as a scan failure: a raw Error would crash the caller.
+            throw OverlayModelExecutionException(
+                "Not enough memory to finish watermark analysis.",
+                error
+            )
+        }
 
         return OverlayDetection(
             image = image,
@@ -130,7 +153,7 @@ class OverlayRepositoryImpl @Inject constructor(
         image: ImageItem,
         activeBundle: com.duplicatefinder.domain.repository.OverlayModelBundleInfo?
     ): OverlayAnalysisResult {
-        val bitmap = decodeAnalysisBitmap(image)
+        val bitmap = bitmapDecoder(image)
             ?: throw IOException("Unable to decode bitmap for overlay analysis.")
         return try {
             analyzeBitmap(bitmap, activeBundle)
@@ -160,7 +183,7 @@ class OverlayRepositoryImpl @Inject constructor(
         )
     }
 
-    private fun decodeAnalysisBitmap(image: ImageItem) = context.contentResolver.openInputStream(image.uri)?.use { stream ->
+    private fun decodeAnalysisBitmap(image: ImageItem): android.graphics.Bitmap? = context.contentResolver.openInputStream(image.uri)?.use { stream ->
         val bounds = BitmapFactory.Options().apply {
             inJustDecodeBounds = true
         }

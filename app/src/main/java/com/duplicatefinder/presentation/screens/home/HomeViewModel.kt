@@ -107,22 +107,4 @@ class HomeViewModel @Inject constructor(
             _uiState.update { it.copy(scanMode = mode) }
         }
     }
-
-    fun updateScanResults(duplicatesFound: Int, spaceRecoverable: Long) {
-        val timestamp = System.currentTimeMillis() / 1000
-        viewModelScope.launch {
-            settingsRepository.setLastScanSummary(
-                timestamp = timestamp,
-                duplicateCount = duplicatesFound,
-                potentialSavings = spaceRecoverable
-            )
-            _uiState.update {
-                it.copy(
-                    duplicatesFound = duplicatesFound,
-                    spaceRecoverable = spaceRecoverable,
-                    lastScanTimestamp = timestamp
-                )
-            }
-        }
-    }
 }

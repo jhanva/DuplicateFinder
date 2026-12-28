@@ -47,11 +47,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.duplicatefinder.R
 import com.duplicatefinder.domain.model.ResolutionReviewItem
@@ -345,8 +346,9 @@ private fun ReviewFilterCard(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = stringResource(
-                    R.string.resolution_filter_showing,
+                text = pluralStringResource(
+                    R.plurals.resolution_filter_showing,
+                    totalCount,
                     matchingCount,
                     totalCount
                 ),

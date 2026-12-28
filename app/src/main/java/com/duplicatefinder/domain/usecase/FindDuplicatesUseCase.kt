@@ -17,7 +17,8 @@ class FindDuplicatesUseCase @Inject constructor(
 ) {
     suspend operator fun invoke(
         images: List<ImageItem>,
-        scanMode: ScanMode
+        scanMode: ScanMode,
+        similarityThreshold: Float? = null
     ): List<DuplicateGroup> =
         withContext(Dispatchers.Default) {
             val exactDuplicates = imageRepository.findExactDuplicates(images)
@@ -25,7 +26,7 @@ class FindDuplicatesUseCase @Inject constructor(
                 return@withContext exactDuplicates.sortedByDescending { it.potentialSavings }
             }
 
-            val threshold = settingsRepository.similarityThreshold.first()
+            val threshold = similarityThreshold ?: settingsRepository.similarityThreshold.first()
             val similarImages = imageRepository.findSimilarImages(images, threshold)
 
             mergeDuplicateGroups(exactDuplicates, similarImages)
@@ -52,30 +53,28 @@ class FindDuplicatesUseCase @Inject constructor(
 
         similar.forEach { group ->
             val newImages = group.images.filterNot { it.id in processedIds }
-            if (newImages.size >= 2) {
-                val existingIndex = group.images.firstNotNullOfOrNull { image ->
-                    groupIndexByImageId[image.id]
-                }
+            if (newImages.isEmpty()) return@forEach
 
-                val targetIndex = if (existingIndex != null) {
-                    val existingGroup = mergedGroups[existingIndex]
-                    val combinedImages = (existingGroup.images + newImages).distinctBy { it.id }
-                    mergedGroups[existingIndex] = existingGroup.copy(
-                        images = combinedImages,
-                        matchType = MatchType.BOTH,
-                        totalSize = combinedImages.sumOf { it.size },
-                        potentialSavings = combinedImages.drop(1).sumOf { it.size }
-                    )
-                    existingIndex
-                } else {
-                    mergedGroups.add(group)
-                    mergedGroups.size - 1
-                }
+            val existingIndex = group.images.firstNotNullOfOrNull { image ->
+                groupIndexByImageId[image.id]
+            }
 
-                newImages.forEach { image ->
-                    processedIds.add(image.id)
-                    groupIndexByImageId[image.id] = targetIndex
-                }
+            // One new image is enough to extend a group, but not to form one.
+            val targetIndex = if (existingIndex != null) {
+                val existingGroup = mergedGroups[existingIndex]
+                mergedGroups[existingIndex] = existingGroup
+                    .withImages((existingGroup.images + newImages).distinctBy { it.id })
+                    .copy(matchType = MatchType.BOTH)
+                existingIndex
+            } else {
+                if (newImages.size < 2) return@forEach
+                mergedGroups.add(group)
+                mergedGroups.size - 1
+            }
+
+            newImages.forEach { image ->
+                processedIds.add(image.id)
+                groupIndexByImageId[image.id] = targetIndex
             }
         }
 

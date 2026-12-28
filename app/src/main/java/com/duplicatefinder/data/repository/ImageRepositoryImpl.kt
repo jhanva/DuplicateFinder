@@ -1,9 +1,7 @@
 package com.duplicatefinder.data.repository
 
-import android.app.RecoverableSecurityException
 import android.content.ContentResolver
 import android.content.Context
-import android.os.Build
 import com.duplicatefinder.data.local.db.dao.ImageHashDao
 import com.duplicatefinder.data.local.db.entities.ImageHashEntity
 import com.duplicatefinder.data.media.MediaStoreDataSource
@@ -13,14 +11,12 @@ import com.duplicatefinder.domain.model.FilterCriteria
 import com.duplicatefinder.domain.model.ImageHashUpdate
 import com.duplicatefinder.domain.model.ImageItem
 import com.duplicatefinder.domain.model.MatchType
-import com.duplicatefinder.domain.model.UserConfirmationRequiredException
 import com.duplicatefinder.domain.repository.ImageRepository
 import com.duplicatefinder.util.hash.MD5HashCalculator
 import com.duplicatefinder.util.hash.PerceptualHashCalculator
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -129,20 +125,7 @@ class ImageRepositoryImpl @Inject constructor(
                     .filter { it.value.size >= 2 }
 
                 imagesByHash.forEach { (_, duplicates) ->
-                    val sortedDuplicates = duplicates.sortedBy { it.dateModified }
-                    val totalSize = duplicates.sumOf { it.size }
-                    val savings = duplicates.drop(1).sumOf { it.size }
-
-                    duplicateGroups.add(
-                        DuplicateGroup(
-                            id = UUID.randomUUID().toString(),
-                            images = sortedDuplicates,
-                            matchType = MatchType.EXACT,
-                            similarityScore = 1.0f,
-                            totalSize = totalSize,
-                            potentialSavings = savings
-                        )
-                    )
+                    duplicateGroups.add(newGroup(duplicates, MatchType.EXACT, similarityScore = 1.0f))
                 }
             }
 
@@ -171,27 +154,14 @@ class ImageRepositoryImpl @Inject constructor(
         val filtered = entries.filter { it.hashBits == hashBits }
         if (filtered.size < 2) return@withContext emptyList()
 
-        val maxDistance = ((1f - threshold) * hashBits).toInt().coerceAtLeast(0)
-        val bandCount = (maxDistance + 1).coerceAtMost(hashBits)
-        val bandSize = (hashBits + bandCount - 1) / bandCount
+        val maxDistance = maxMatchingDistance(threshold, hashBits)
+        val masks = bandMasks(maxDistance, hashBits)
+        // One bucket map per band, keyed by the hash bits inside that band.
+        val buckets = masks.map { HashMap<Long, MutableList<Int>>() }
 
-        val buckets = HashMap<Long, MutableList<Int>>(filtered.size * bandCount)
-
-        if (bandCount == 1) {
-            filtered.forEachIndexed { index, entry ->
-                buckets.getOrPut(entry.hash) { mutableListOf() }.add(index)
-            }
-        } else {
-            filtered.forEachIndexed { index, entry ->
-                for (band in 0 until bandCount) {
-                    val start = band * bandSize
-                    if (start >= hashBits) break
-                    val size = minOf(bandSize, hashBits - start)
-                    val mask = (1L shl size) - 1
-                    val bandValue = (entry.hash ushr start) and mask
-                    val key = (band.toLong() shl 32) or bandValue
-                    buckets.getOrPut(key) { mutableListOf() }.add(index)
-                }
+        filtered.forEachIndexed { index, entry ->
+            masks.forEachIndexed { band, mask ->
+                buckets[band].getOrPut(entry.hash and mask) { mutableListOf() }.add(index)
             }
         }
 
@@ -227,59 +197,22 @@ class ImageRepositoryImpl @Inject constructor(
 
             val similarIndices = mutableListOf(i)
 
-            if (bandCount == 1) {
-                val candidates = buckets[baseHash] ?: emptyList()
-                for (j in candidates) {
+            masks.forEachIndexed { band, mask ->
+                buckets[band][baseHash and mask]?.forEach { j ->
                     considerCandidate(i, j, baseHash, similarIndices)
-                }
-            } else {
-                for (band in 0 until bandCount) {
-                    val start = band * bandSize
-                    if (start >= hashBits) break
-                    val size = minOf(bandSize, hashBits - start)
-                    val mask = (1L shl size) - 1
-                    val bandValue = (baseHash ushr start) and mask
-                    val key = (band.toLong() shl 32) or bandValue
-                    val candidates = buckets[key] ?: continue
-                    for (j in candidates) {
-                        considerCandidate(i, j, baseHash, similarIndices)
-                    }
                 }
             }
 
             if (similarIndices.size >= 2) {
                 similarIndices.forEach { processed[it] = true }
 
-                val sortedImages = similarIndices
-                    .map { filtered[it].image }
-                    .sortedBy { it.dateModified }
-
-                val avgSimilarity = if (similarIndices.size > 1) {
-                    var totalSim = 0f
-                    var count = 0
-                    for (x in similarIndices.indices) {
-                        val hashX = filtered[similarIndices[x]].hash
-                        for (y in (x + 1) until similarIndices.size) {
-                            val hashY = filtered[similarIndices[y]].hash
-                            totalSim += PerceptualHashCalculator.similarity(
-                                hashX,
-                                hashY,
-                                hashBits
-                            )
-                            count++
-                        }
-                    }
-                    if (count > 0) totalSim / count else 0f
-                } else 0f
+                val hashes = LongArray(similarIndices.size) { filtered[similarIndices[it]].hash }
 
                 duplicateGroups.add(
-                    DuplicateGroup(
-                        id = UUID.randomUUID().toString(),
-                        images = sortedImages,
+                    newGroup(
+                        images = similarIndices.map { filtered[it].image },
                         matchType = MatchType.SIMILAR,
-                        similarityScore = avgSimilarity,
-                        totalSize = sortedImages.sumOf { it.size },
-                        potentialSavings = sortedImages.drop(1).sumOf { it.size }
+                        similarityScore = averagePairSimilarity(hashes, hashBits)
                     )
                 )
             }
@@ -287,6 +220,19 @@ class ImageRepositoryImpl @Inject constructor(
 
         duplicateGroups
     }
+
+    private fun newGroup(
+        images: List<ImageItem>,
+        matchType: MatchType,
+        similarityScore: Float
+    ): DuplicateGroup = DuplicateGroup(
+        id = UUID.randomUUID().toString(),
+        images = emptyList(),
+        matchType = matchType,
+        similarityScore = similarityScore,
+        totalSize = 0L,
+        potentialSavings = 0L
+    ).withImages(images)
 
     override suspend fun applyFilter(
         groups: List<DuplicateGroup>,
@@ -312,61 +258,9 @@ class ImageRepositoryImpl @Inject constructor(
                 folderMatch && dateMatch && sizeMatch && typeMatch
             }
 
-            if (filteredImages.size >= 2) {
-                group.copy(
-                    images = filteredImages,
-                    totalSize = filteredImages.sumOf { it.size },
-                    potentialSavings = filteredImages.drop(1).sumOf { it.size }
-                )
-            } else null
+            if (filteredImages.size >= 2) group.withImages(filteredImages) else null
         }.filter { criteria.matchTypes.contains(it.matchType) }
     }
-
-    override suspend fun deleteImages(images: List<ImageItem>): Result<Int> =
-        withContext(Dispatchers.IO) {
-            try {
-                var deletedCount = 0
-                var failedCount = 0
-                var lastError: Exception? = null
-
-                images.forEach { image ->
-                    try {
-                        val result = contentResolver.delete(image.uri, null, null)
-                        if (result > 0) {
-                            imageHashDao.deleteByImageId(image.id)
-                            deletedCount++
-                        } else {
-                            failedCount++
-                        }
-                    } catch (securityException: SecurityException) {
-                        failedCount++
-                        lastError = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-                            securityException is RecoverableSecurityException
-                        ) {
-                            UserConfirmationRequiredException(
-                                intentSender = securityException.userAction.actionIntent.intentSender,
-                                message = "Deletion requires user confirmation."
-                            )
-                        } else {
-                            securityException
-                        }
-                    } catch (e: Exception) {
-                        failedCount++
-                        lastError = e
-                    }
-                }
-
-                if (deletedCount == 0 && failedCount > 0) {
-                    Result.failure(
-                        lastError ?: IOException("Failed to delete ${images.size} image(s).")
-                    )
-                } else {
-                    Result.success(deletedCount)
-                }
-            } catch (e: Exception) {
-                Result.failure(e)
-            }
-        }
 
     override suspend fun getFolders(): List<String> {
         return mediaStoreDataSource.getFolders()

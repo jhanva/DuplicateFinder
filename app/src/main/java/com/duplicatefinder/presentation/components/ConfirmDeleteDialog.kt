@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.duplicatefinder.R
 
@@ -31,9 +32,9 @@ fun ConfirmDeleteDialog(
         text = {
             Text(
                 text = if (isPermanent) {
-                    stringResource(R.string.dialog_delete_permanent_message, count)
+                    pluralStringResource(R.plurals.dialog_delete_permanent_message, count, count)
                 } else {
-                    stringResource(R.string.dialog_delete_message, count)
+                    pluralStringResource(R.plurals.dialog_delete_message, count, count)
                 }
             )
         },
@@ -77,7 +78,7 @@ fun ConfirmRestoreDialog(
             Text(text = stringResource(R.string.dialog_restore_title))
         },
         text = {
-            Text(text = stringResource(R.string.dialog_restore_message, count))
+            Text(text = pluralStringResource(R.plurals.dialog_restore_message, count, count))
         },
         confirmButton = {
             Button(onClick = onConfirm) {
