@@ -15,13 +15,10 @@ class ResolutionReviewViewModelLogicTest {
 
         val expandedItems = listOf(low, mid, high)
 
-        val resolvedIndex = resolveCurrentIndexAfterMegapixelRangeChange(
-            items = expandedItems,
-            currentId = high.image.id,
-            kept = emptySet(),
-            marked = emptySet(),
-            moved = emptySet()
-        )
+        val resolvedIndex = ResolutionReviewUiState(
+            resolutionItems = expandedItems,
+            keptImageIds = emptySet()
+        ).firstPendingIndex
 
         assertEquals(0, resolvedIndex)
         assertEquals(low.image.id, expandedItems[resolvedIndex].image.id)
@@ -32,13 +29,10 @@ class ResolutionReviewViewModelLogicTest {
         val low = resolutionItem(id = 1, width = 640, height = 480)
         val high = resolutionItem(id = 2, width = 2500, height = 2000)
 
-        val resolvedIndex = resolveCurrentIndexAfterMegapixelRangeChange(
-            items = listOf(low, high),
-            currentId = high.image.id,
-            kept = setOf(low.image.id),
-            marked = emptySet(),
-            moved = emptySet()
-        )
+        val resolvedIndex = ResolutionReviewUiState(
+            resolutionItems = listOf(low, high),
+            keptImageIds = setOf(low.image.id)
+        ).firstPendingIndex
 
         assertEquals(1, resolvedIndex)
     }

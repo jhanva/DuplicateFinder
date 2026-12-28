@@ -12,7 +12,7 @@ import com.duplicatefinder.domain.usecase.ScanResolutionImagesUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,12 +31,14 @@ class ResolutionReviewViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(ResolutionReviewUiState())
     val uiState: StateFlow<ResolutionReviewUiState> = _uiState.asStateFlow()
 
-    private var scanJob: Job? = null
+    // Screen recreation calls startReview again; only an attempt that left nothing to lose can rerun.
+    private var canStartReview = true
 
     fun startReview() {
-        if (scanJob?.isActive == true) return
+        if (!canStartReview) return
+        canStartReview = false
 
-        scanJob = viewModelScope.launch {
+        viewModelScope.launch {
             try {
                 _uiState.update {
                     it.copy(
@@ -66,6 +68,7 @@ class ResolutionReviewViewModel @Inject constructor(
                             error = "Select at least one folder from Home before starting resolution review."
                         )
                     }
+                    canStartReview = true
                     return@launch
                 }
 
@@ -94,40 +97,15 @@ class ResolutionReviewViewModel @Inject constructor(
                                 reviewMax = current.reviewMegapixelMax
                             }
 
-                            val filteredItems = filterItemsByRange(
-                                items = scanState.items,
-                                minMegapixels = reviewMin,
-                                maxMegapixels = reviewMax
-                            )
-                            val currentItemId = current.currentItem?.image?.id
-                            val newIndex = if (currentItemId != null) {
-                                val idx = filteredItems.indexOfFirst { it.image.id == currentItemId }
-                                if (idx >= 0) idx else nextUndecidedIndex(
-                                    items = filteredItems,
-                                    start = 0,
-                                    kept = current.keptImageIds,
-                                    marked = current.markedForTrashIds,
-                                    moved = current.movedToTrashIds
-                                )
-                            } else {
-                                nextUndecidedIndex(
-                                    items = filteredItems,
-                                    start = 0,
-                                    kept = current.keptImageIds,
-                                    marked = current.markedForTrashIds,
-                                    moved = current.movedToTrashIds
-                                )
-                            }
-
-                            current.copy(
+                            val updated = current.copy(
                                 isScanning = !isComplete,
                                 scanProgress = scanState.progress,
                                 resolutionItems = scanState.items,
                                 reviewMegapixelMin = reviewMin,
                                 reviewMegapixelMax = reviewMax,
-                                currentIndex = newIndex,
                                 error = null
                             )
+                            updated.keeping(current.currentItem?.image?.id)
                         } else {
                             current.copy(
                                 isScanning = !isComplete,
@@ -136,7 +114,12 @@ class ResolutionReviewViewModel @Inject constructor(
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                canStartReview = _uiState.value.resolutionItems.isEmpty()
+                _uiState.update { it.copy(isScanning = false) }
+                throw e
             } catch (e: Exception) {
+                canStartReview = _uiState.value.resolutionItems.isEmpty()
                 _uiState.update {
                     it.copy(
                         isScanning = false,
@@ -148,42 +131,18 @@ class ResolutionReviewViewModel @Inject constructor(
     }
 
     fun keepCurrent() {
-        val state = _uiState.value
-        if (state.isPaused) return
-        val current = state.currentItem ?: return
+        if (_uiState.value.isPaused) return
 
         _uiState.update {
-            val kept = it.keptImageIds + current.image.id
-            it.copy(
-                keptImageIds = kept,
-                currentIndex = nextUndecidedIndex(
-                    items = it.filteredResolutionItems,
-                    start = (it.currentIndex + 1).coerceAtLeast(0),
-                    kept = kept,
-                    marked = it.markedForTrashIds,
-                    moved = it.movedToTrashIds
-                )
-            )
+            it.keepCurrent()
         }
     }
 
     fun markCurrentForTrash() {
-        val state = _uiState.value
-        if (state.isPaused) return
-        val current = state.currentItem ?: return
+        if (_uiState.value.isPaused) return
 
         _uiState.update {
-            val marked = it.markedForTrashIds + current.image.id
-            it.copy(
-                markedForTrashIds = marked,
-                currentIndex = nextUndecidedIndex(
-                    items = it.filteredResolutionItems,
-                    start = (it.currentIndex + 1).coerceAtLeast(0),
-                    kept = it.keptImageIds,
-                    marked = marked,
-                    moved = it.movedToTrashIds
-                )
-            )
+            it.markCurrentForTrash()
         }
     }
 
@@ -200,23 +159,8 @@ class ResolutionReviewViewModel @Inject constructor(
             )
             val rangeMin = minOf(normalizedMin, normalizedMax)
             val rangeMax = maxOf(normalizedMin, normalizedMax)
-            val filteredItems = filterItemsByRange(
-                items = state.resolutionItems,
-                minMegapixels = rangeMin,
-                maxMegapixels = rangeMax
-            )
-            val currentId = state.currentItem?.image?.id
-            state.copy(
-                reviewMegapixelMin = rangeMin,
-                reviewMegapixelMax = rangeMax,
-                currentIndex = resolveCurrentIndexAfterMegapixelRangeChange(
-                    items = filteredItems,
-                    currentId = currentId,
-                    kept = state.keptImageIds,
-                    marked = state.markedForTrashIds,
-                    moved = state.movedToTrashIds
-                )
-            )
+            val updated = state.copy(reviewMegapixelMin = rangeMin, reviewMegapixelMax = rangeMax)
+            updated.atFirstPending()
         }
     }
 
@@ -288,6 +232,10 @@ class ResolutionReviewViewModel @Inject constructor(
             }
 
             result.onFailure { error ->
+                if (error is CancellationException) {
+                    _uiState.update { it.copy(isApplyingBatch = false, pendingBatchIds = emptySet()) }
+                    throw error
+                }
                 val moved = resolveMovedIds(ids)
                 if (error is UserConfirmationRequiredException) {
                     val pendingIds = ids - moved
@@ -329,80 +277,11 @@ class ResolutionReviewViewModel @Inject constructor(
         if (moved.isEmpty()) return this
         val marked = markedForTrashIds - moved
         val movedSet = movedToTrashIds + moved
-        return copy(
-            markedForTrashIds = marked,
-            movedToTrashIds = movedSet,
-            currentIndex = nextUndecidedIndex(
-                items = filteredResolutionItems,
-                start = if (currentItem == null) filteredResolutionItems.size else currentIndex,
-                kept = keptImageIds,
-                marked = marked,
-                moved = movedSet
-            )
-        )
-    }
-
-    private fun filterItemsByRange(
-        items: List<ResolutionReviewItem>,
-        minMegapixels: Float,
-        maxMegapixels: Float
-    ): List<ResolutionReviewItem> {
-        return items.filter { it.megapixels in minMegapixels..maxMegapixels }
+        val updated = copy(markedForTrashIds = marked, movedToTrashIds = movedSet)
+        return updated.keeping(currentItem?.image?.id)
     }
 
     private fun normalizeMegapixels(value: Float): Float {
         return (value * 10f).roundToInt() / 10f
     }
-
-    override fun onCleared() {
-        super.onCleared()
-        scanJob?.cancel()
-    }
-}
-
-internal fun resolveCurrentIndexAfterMegapixelRangeChange(
-    items: List<ResolutionReviewItem>,
-    currentId: Long?,
-    kept: Set<Long>,
-    marked: Set<Long>,
-    moved: Set<Long>
-): Int {
-    val firstUndecided = nextUndecidedIndex(
-        items = items,
-        start = 0,
-        kept = kept,
-        marked = marked,
-        moved = moved
-    )
-
-    if (currentId == null || currentId in kept || currentId in marked || currentId in moved) {
-        return firstUndecided
-    }
-
-    val currentIndex = items.indexOfFirst { it.image.id == currentId }
-    if (currentIndex < 0) {
-        return firstUndecided
-    }
-
-    return if (firstUndecided in 0 until currentIndex) {
-        firstUndecided
-    } else {
-        currentIndex
-    }
-}
-
-internal fun nextUndecidedIndex(
-    items: List<ResolutionReviewItem>,
-    start: Int,
-    kept: Set<Long>,
-    marked: Set<Long>,
-    moved: Set<Long>
-): Int {
-    for (index in start until items.size) {
-        val id = items[index].image.id
-        if (id !in kept && id !in marked && id !in moved) {
-            return index
-        }
-    }
-    return -1
 }
