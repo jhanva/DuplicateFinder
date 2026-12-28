@@ -17,6 +17,4 @@ interface ImageHashDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(entities: List<ImageHashEntity>)
 
-    @Query("DELETE FROM image_hashes WHERE imageId = :imageId")
-    suspend fun deleteByImageId(imageId: Long)
 }

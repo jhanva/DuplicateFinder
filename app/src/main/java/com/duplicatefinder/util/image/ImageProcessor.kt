@@ -45,24 +45,6 @@ class ImageProcessor @Inject constructor(
             }
         }
 
-    suspend fun getImageDimensions(uri: Uri): Pair<Int, Int>? = withContext(Dispatchers.IO) {
-        try {
-            val options = BitmapFactory.Options().apply {
-                inJustDecodeBounds = true
-            }
-
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, options)
-            }
-
-            if (options.outWidth > 0 && options.outHeight > 0) {
-                options.outWidth to options.outHeight
-            } else null
-        } catch (e: Exception) {
-            null
-        }
-    }
-
     internal fun calculateSampleSize(
         width: Int,
         height: Int,

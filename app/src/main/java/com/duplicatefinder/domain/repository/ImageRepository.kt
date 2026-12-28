@@ -39,8 +39,6 @@ interface ImageRepository {
         criteria: FilterCriteria
     ): List<DuplicateGroup>
 
-    suspend fun deleteImages(images: List<ImageItem>): Result<Int>
-
     suspend fun getFolders(): List<String>
 
     suspend fun getImageCount(folders: Set<String> = emptySet()): Int

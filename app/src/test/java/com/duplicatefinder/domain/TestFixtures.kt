@@ -104,8 +104,6 @@ open class BaseImageRepositoryFake : ImageRepository {
         criteria: FilterCriteria
     ): List<DuplicateGroup> = groups
 
-    override suspend fun deleteImages(images: List<ImageItem>): Result<Int> = Result.success(0)
-
     override suspend fun getFolders(): List<String> = emptyList()
 
     override suspend fun getImageCount(folders: Set<String>): Int = 0

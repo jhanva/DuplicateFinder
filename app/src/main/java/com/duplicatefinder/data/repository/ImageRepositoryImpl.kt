@@ -1,9 +1,7 @@
 package com.duplicatefinder.data.repository
 
-import android.app.RecoverableSecurityException
 import android.content.ContentResolver
 import android.content.Context
-import android.os.Build
 import com.duplicatefinder.data.local.db.dao.ImageHashDao
 import com.duplicatefinder.data.local.db.entities.ImageHashEntity
 import com.duplicatefinder.data.media.MediaStoreDataSource
@@ -13,14 +11,12 @@ import com.duplicatefinder.domain.model.FilterCriteria
 import com.duplicatefinder.domain.model.ImageHashUpdate
 import com.duplicatefinder.domain.model.ImageItem
 import com.duplicatefinder.domain.model.MatchType
-import com.duplicatefinder.domain.model.UserConfirmationRequiredException
 import com.duplicatefinder.domain.repository.ImageRepository
 import com.duplicatefinder.util.hash.MD5HashCalculator
 import com.duplicatefinder.util.hash.PerceptualHashCalculator
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -265,52 +261,6 @@ class ImageRepositoryImpl @Inject constructor(
             if (filteredImages.size >= 2) group.withImages(filteredImages) else null
         }.filter { criteria.matchTypes.contains(it.matchType) }
     }
-
-    override suspend fun deleteImages(images: List<ImageItem>): Result<Int> =
-        withContext(Dispatchers.IO) {
-            try {
-                var deletedCount = 0
-                var failedCount = 0
-                var lastError: Exception? = null
-
-                images.forEach { image ->
-                    try {
-                        val result = contentResolver.delete(image.uri, null, null)
-                        if (result > 0) {
-                            imageHashDao.deleteByImageId(image.id)
-                            deletedCount++
-                        } else {
-                            failedCount++
-                        }
-                    } catch (securityException: SecurityException) {
-                        failedCount++
-                        lastError = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-                            securityException is RecoverableSecurityException
-                        ) {
-                            UserConfirmationRequiredException(
-                                intentSender = securityException.userAction.actionIntent.intentSender,
-                                message = "Deletion requires user confirmation."
-                            )
-                        } else {
-                            securityException
-                        }
-                    } catch (e: Exception) {
-                        failedCount++
-                        lastError = e
-                    }
-                }
-
-                if (deletedCount == 0 && failedCount > 0) {
-                    Result.failure(
-                        lastError ?: IOException("Failed to delete ${images.size} image(s).")
-                    )
-                } else {
-                    Result.success(deletedCount)
-                }
-            } catch (e: Exception) {
-                Result.failure(e)
-            }
-        }
 
     override suspend fun getFolders(): List<String> {
         return mediaStoreDataSource.getFolders()

@@ -1,7 +1,6 @@
 package com.duplicatefinder.data.local.db.dao
 
 import androidx.room.Dao
-import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -22,17 +21,8 @@ interface TrashDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: TrashEntity): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertAll(entities: List<TrashEntity>): List<Long>
-
-    @Delete
-    suspend fun delete(entity: TrashEntity)
-
     @Query("DELETE FROM trash_items WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<Long>)
-
-    @Query("DELETE FROM trash_items")
-    suspend fun deleteAll()
 
     @Query("SELECT COUNT(*) FROM trash_items")
     suspend fun count(): Int

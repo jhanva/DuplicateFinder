@@ -377,18 +377,10 @@ class TrashRepositoryImplTest {
             return id
         }
 
-        override suspend fun insertAll(entities: List<TrashEntity>) = entities.map { insert(it) }
-
-        override suspend fun delete(entity: TrashEntity) {
-            rows.remove(entity.id)
-        }
-
         override suspend fun deleteByIds(ids: List<Long>) {
             if (failDeleteId in ids) throw IOException("delete failed")
             ids.forEach(rows::remove)
         }
-
-        override suspend fun deleteAll() = rows.clear()
 
         override suspend fun count() = rows.size
 

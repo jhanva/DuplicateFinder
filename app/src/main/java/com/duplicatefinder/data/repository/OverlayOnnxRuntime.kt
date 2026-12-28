@@ -370,8 +370,6 @@ class OverlayOnnxRuntime @Inject constructor(
         scaledBitmap.recycle()
         return PreparedSquareBitmap(
             squareBitmap = squareBitmap,
-            originalWidth = bitmap.width,
-            originalHeight = bitmap.height,
             contentWidth = scaledWidth,
             contentHeight = scaledHeight,
             offsetX = (safeTarget - scaledWidth) / 2,
@@ -381,8 +379,6 @@ class OverlayOnnxRuntime @Inject constructor(
 
     private data class PreparedSquareBitmap(
         val squareBitmap: Bitmap,
-        val originalWidth: Int,
-        val originalHeight: Int,
         val contentWidth: Int,
         val contentHeight: Int,
         val offsetX: Int,
@@ -414,22 +410,6 @@ class OverlayOnnxRuntime @Inject constructor(
                     kind = region.kind
                 )
             }
-        }
-
-        fun restoreBitmap(squareOutput: Bitmap): Bitmap {
-            val cropped = Bitmap.createBitmap(
-                squareOutput,
-                offsetX.coerceIn(0, squareOutput.width - 1),
-                offsetY.coerceIn(0, squareOutput.height - 1),
-                contentWidth.coerceIn(1, squareOutput.width - offsetX),
-                contentHeight.coerceIn(1, squareOutput.height - offsetY)
-            )
-            if (cropped.width == originalWidth && cropped.height == originalHeight) {
-                return cropped
-            }
-            val restored = Bitmap.createScaledBitmap(cropped, originalWidth, originalHeight, true)
-            cropped.recycle()
-            return restored
         }
 
         private fun Float.toNormalized(contentSize: Int): Float {
