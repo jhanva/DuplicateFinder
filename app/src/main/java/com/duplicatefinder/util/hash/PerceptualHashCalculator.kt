@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
+import androidx.core.graphics.scale
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -44,7 +45,7 @@ class PerceptualHashCalculator @Inject constructor(
 
         return context.contentResolver.openInputStream(uri)?.use { stream ->
             BitmapFactory.decodeStream(stream, null, decodeOptions)?.let { bitmap ->
-                Bitmap.createScaledBitmap(bitmap, HASH_SIZE, HASH_SIZE, true).also {
+                bitmap.scale(HASH_SIZE, HASH_SIZE).also {
                     if (it != bitmap) bitmap.recycle()
                 }
             }

@@ -7,6 +7,8 @@ import ai.onnxruntime.TensorInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import com.duplicatefinder.domain.model.DetectionStage
 import com.duplicatefinder.domain.model.OverlayModelExecutionException
 import com.duplicatefinder.domain.model.OverlayRegion
@@ -359,8 +361,8 @@ class OverlayOnnxRuntime @Inject constructor(
         )
         val scaledWidth = max(1, (bitmap.width * scale).roundToInt())
         val scaledHeight = max(1, (bitmap.height * scale).roundToInt())
-        val scaledBitmap = Bitmap.createScaledBitmap(bitmap, scaledWidth, scaledHeight, true)
-        val squareBitmap = Bitmap.createBitmap(safeTarget, safeTarget, Bitmap.Config.ARGB_8888)
+        val scaledBitmap = bitmap.scale(scaledWidth, scaledHeight)
+        val squareBitmap = createBitmap(safeTarget, safeTarget)
         Canvas(squareBitmap).drawBitmap(
             scaledBitmap,
             ((safeTarget - scaledWidth) / 2f),

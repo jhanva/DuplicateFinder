@@ -126,7 +126,6 @@ class ScanViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        super.onCleared()
         scanJob?.cancel()
     }
 }

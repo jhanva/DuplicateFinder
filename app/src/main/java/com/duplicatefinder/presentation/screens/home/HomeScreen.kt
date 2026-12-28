@@ -54,11 +54,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.duplicatefinder.R
 import com.duplicatefinder.presentation.components.FolderPickerBottomSheet
 import com.duplicatefinder.presentation.components.PermissionHandler
@@ -139,7 +140,11 @@ fun HomeScreen(
                     photosLabel = if (uiState.totalImages > 0) {
                         stringResource(
                             R.string.home_photos_ready,
-                            String.format("%,d", uiState.totalImages)
+                            String.format(
+                                LocalLocale.current.platformLocale,
+                                "%,d",
+                                uiState.totalImages
+                            )
                         )
                     } else {
                         stringResource(R.string.home_no_photos)
