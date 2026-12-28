@@ -8,9 +8,6 @@ data class ScanResult(
     val scanDuration: Long,
     val timestamp: Long = System.currentTimeMillis()
 ) {
-    val hasDuplicates: Boolean
-        get() = duplicateGroups.isNotEmpty()
-
     companion object {
         fun empty() = ScanResult(
             totalImages = 0,

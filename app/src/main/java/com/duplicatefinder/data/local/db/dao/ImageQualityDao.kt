@@ -13,11 +13,5 @@ interface ImageQualityDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(entities: List<ImageQualityEntity>)
-
-    @Query("DELETE FROM image_quality_scores WHERE imageId = :imageId")
-    suspend fun deleteByImageId(imageId: Long)
-
-    @Query("DELETE FROM image_quality_scores WHERE imageId IN (:imageIds)")
-    suspend fun deleteByImageIds(imageIds: List<Long>)
 }
 

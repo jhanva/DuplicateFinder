@@ -13,10 +13,4 @@ interface OverlayDetectionDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(entities: List<OverlayDetectionEntity>)
-
-    @Query("DELETE FROM overlay_detections WHERE imageId = :imageId")
-    suspend fun deleteByImageId(imageId: Long)
-
-    @Query("DELETE FROM overlay_detections")
-    suspend fun deleteAll()
 }

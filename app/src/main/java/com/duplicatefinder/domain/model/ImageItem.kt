@@ -15,10 +15,4 @@ data class ImageItem(
     val md5Hash: String? = null,
     val perceptualHash: String? = null,
     val folderName: String = ""
-) {
-    val isHashed: Boolean
-        get() = md5Hash != null
-
-    val hasPerceptualHash: Boolean
-        get() = perceptualHash != null
-}
+)
