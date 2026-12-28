@@ -15,7 +15,6 @@ import com.duplicatefinder.domain.repository.OverlayModelBundleInfo
 import com.duplicatefinder.domain.repository.OverlayTensorRange
 import java.io.File
 import java.nio.FloatBuffer
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
@@ -29,8 +28,10 @@ class OverlayOnnxRuntime @Inject constructor(
 ) {
 
     private val environment: OrtEnvironment = OrtEnvironment.getEnvironment()
-    private val sessionCache = ConcurrentHashMap<OverlayOnnxSessionCacheKey, OrtSession>()
-    private val sessionKeysByPath = ConcurrentHashMap<String, OverlayOnnxSessionCacheKey>()
+    private val sessionCache = OverlaySessionCache(
+        newOptions = { OrtSession.SessionOptions() },
+        createSession = { path, options -> environment.createSession(path, options) }
+    )
 
     fun analyze(
         sourceBitmap: Bitmap,
@@ -107,15 +108,7 @@ class OverlayOnnxRuntime @Inject constructor(
     }
 
     private fun loadSession(relativePath: String): OrtSession {
-        val file = File(bundleDir, relativePath.substringAfterLast('/'))
-        val sessionKey = file.toSessionCacheKey()
-        val previousKey = sessionKeysByPath.put(file.absolutePath, sessionKey)
-        if (previousKey != null && previousKey != sessionKey) {
-            sessionCache.remove(previousKey)?.closeQuietly()
-        }
-        return sessionCache.getOrPut(sessionKey) {
-            environment.createSession(file.absolutePath, OrtSession.SessionOptions())
-        }
+        return sessionCache.get(File(bundleDir, relativePath.substringAfterLast('/')))
     }
 
     private fun refineRegions(
@@ -473,6 +466,30 @@ internal fun requireDecodableOutput(
     }
 }
 
+/**
+ * Keeps one session per model file. Creation is synchronized because detection
+ * workers request the same session at once and each creation loads the model.
+ */
+internal class OverlaySessionCache<O : AutoCloseable, S : AutoCloseable>(
+    private val newOptions: () -> O,
+    private val createSession: (String, O) -> S
+) {
+    private val sessions = HashMap<String, Pair<OverlayOnnxSessionCacheKey, S>>()
+
+    @Synchronized
+    fun get(file: File): S {
+        val key = file.toSessionCacheKey()
+        sessions[key.absolutePath]?.let { (cachedKey, session) ->
+            if (cachedKey == key) return session
+            sessions.remove(key.absolutePath)
+            runCatching { session.close() }
+        }
+        val session = newOptions().use { options -> createSession(key.absolutePath, options) }
+        sessions[key.absolutePath] = key to session
+        return session
+    }
+}
+
 internal data class OverlayOnnxSessionCacheKey(
     val absolutePath: String,
     val fileLength: Long,
@@ -505,8 +522,4 @@ internal fun buildMobileSamBoxPrompt(
         pointCoords = floatArrayOf(left, top, right, bottom),
         pointLabels = floatArrayOf(2f, 3f)
     )
-}
-
-private fun OrtSession.closeQuietly() {
-    runCatching { close() }
 }
