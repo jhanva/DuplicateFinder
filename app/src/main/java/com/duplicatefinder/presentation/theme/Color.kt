@@ -82,8 +82,3 @@ val WatermarkContainer = Color(0xFFEADDFF)
 val OnWatermarkContainer = Color(0xFF21005D)
 val WatermarkContainerDark = Color(0xFF4F378B)
 val OnWatermarkContainerDark = Color(0xFFEADDFF)
-
-// Status colors (shared across themes)
-val Success = Color(0xFF2E7D32)
-val Warning = Color(0xFFF9A825)
-val Info = Color(0xFF1565C0)

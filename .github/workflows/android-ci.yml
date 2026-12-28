@@ -40,4 +40,10 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --console=plain
+        run: ./gradlew testDebugUnitTest --console=plain --max-workers=2
+
+      - name: Run lint
+        run: ./gradlew lintDebug --console=plain --max-workers=2
+
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --console=plain --max-workers=2

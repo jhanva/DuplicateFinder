@@ -4,26 +4,14 @@
 
     <!-- Navigation -->
     <string name="nav_home">Home</string>
-    <string name="nav_scan">Scan</string>
-    <string name="nav_duplicates">Duplicates</string>
-    <string name="nav_trash">Trash</string>
-    <string name="nav_settings">Settings</string>
 
     <!-- Home Screen -->
     <string name="home_title">Find Duplicates</string>
-    <string name="home_subtitle">Free up space by removing duplicate photos</string>
     <string name="home_start_scan">Start Scan</string>
-    <string name="home_total_images">Total Images</string>
-    <string name="home_duplicates_found">Duplicates Found</string>
-    <string name="home_space_recoverable">Space Recoverable</string>
-    <string name="home_last_scan">Last Scan</string>
-    <string name="home_never_scanned">Never</string>
-    <string name="home_scan_folders">Folders to Scan</string>
     <string name="home_scan_folders_none">No folders selected</string>
     <string name="home_scan_folders_not_found">No folders detected yet. Tap refresh.</string>
     <string name="home_scan_folders_select">Select Folders</string>
     <string name="home_scan_folders_refresh">Refresh Folders</string>
-    <string name="home_scan_folders_required">Select at least one folder to start scanning.</string>
     <string name="home_exact_only_title">Exact only</string>
     <string name="home_exact_only_subtitle">Faster scan, ignores similar matches</string>
     <string name="home_review_quality">Review Image Quality</string>
@@ -46,11 +34,7 @@
 
     <!-- Scan Screen -->
     <string name="scan_title">Scanning</string>
-    <string name="scan_loading">Loading images…</string>
-    <string name="scan_hashing">Calculating hashes…</string>
-    <string name="scan_comparing">Finding duplicates…</string>
     <string name="scan_complete">Scan Complete</string>
-    <string name="scan_progress">%1$d of %2$d</string>
     <string name="scan_cancel">Cancel</string>
     <string name="scan_view_results">View Results</string>
     <string name="scan_select_folders_title">Select folders to scan</string>
@@ -147,10 +131,6 @@
     <string name="duplicates_select_all">Select All</string>
     <string name="duplicates_deselect_all">Deselect All</string>
     <string name="duplicates_delete_selected">Delete Selected</string>
-    <string name="duplicates_exact_match">Exact Match</string>
-    <string name="duplicates_similar">Similar</string>
-    <string name="duplicates_similarity">%1$.0f%% Similar</string>
-    <string name="duplicates_keep_original">Keep Original</string>
     <string name="duplicates_potential_savings">Potential savings: %1$s</string>
 
     <!-- Trash Screen -->
@@ -161,7 +141,6 @@
     <string name="trash_delete_permanently">Delete Permanently</string>
     <string name="trash_empty_trash">Empty Trash</string>
     <string name="trash_auto_delete">Items will be deleted after %1$d days</string>
-    <string name="trash_deleted_on">Deleted on %1$s</string>
 
     <!-- Settings Screen -->
     <string name="settings_title">Settings</string>
@@ -170,14 +149,11 @@
     <string name="settings_similarity_description">Images with similarity above this will be marked as duplicates</string>
     <string name="settings_find_similar">Find similar images</string>
     <string name="settings_find_similar_description">Disable for the fastest scan (exact duplicates only)</string>
-    <string name="settings_include_folders">Include Folders</string>
-    <string name="settings_exclude_folders">Exclude Folders</string>
     <string name="settings_trash_options">Trash Options</string>
     <string name="settings_auto_delete_days">Auto-delete after days</string>
     <string name="settings_appearance">Appearance</string>
     <string name="settings_dark_mode">Dark Mode</string>
     <string name="settings_about">About</string>
-    <string name="settings_version">Version %1$s</string>
     <string name="settings_about_version_label">Version</string>
     <string name="settings_about_author_label">Author</string>
     <string name="settings_about_author_name">jhanva</string>
@@ -200,10 +176,6 @@
     <string name="filter_match_exact">Exact</string>
     <string name="filter_match_similar">Similar</string>
     <string name="filter_match_both">Both</string>
-    <string name="filter_folders">Folders</string>
-    <string name="filter_date_range">Date Range</string>
-    <string name="filter_size">File Size</string>
-    <string name="filter_type">File Type</string>
     <string name="filter_apply">Apply</string>
     <string name="filter_reset">Reset</string>
 
@@ -215,12 +187,5 @@
 
     <!-- Errors -->
     <string name="error_generic">Something went wrong</string>
-    <string name="error_no_images">No images found</string>
     <string name="error_scan_failed">Scan failed</string>
-
-    <!-- File sizes -->
-    <string name="size_bytes">%1$d B</string>
-    <string name="size_kb">%1$.1f KB</string>
-    <string name="size_mb">%1$.1f MB</string>
-    <string name="size_gb">%1$.2f GB</string>
 </resources>

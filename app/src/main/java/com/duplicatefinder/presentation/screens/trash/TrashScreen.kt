@@ -254,7 +254,7 @@ fun TrashScreen(
     }
 }
 
-// Fixed decode size for trash grid thumbnails (see ImageCard).
+// Fixed decode size for trash grid thumbnails.
 private const val TRASH_THUMBNAIL_SIZE_PX = 512
 
 @OptIn(ExperimentalFoundationApi::class)
