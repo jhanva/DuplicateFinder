@@ -4,7 +4,7 @@ import android.content.IntentSender
 import com.duplicatefinder.domain.model.ImageQualityItem
 import com.duplicatefinder.domain.model.ScanProgress
 import com.duplicatefinder.presentation.screens.review.FilteredQueue
-import com.duplicatefinder.presentation.screens.review.indexOfCurrentOrFirstPending
+import com.duplicatefinder.presentation.screens.review.ReviewProgress
 
 data class QualityReviewUiState(
     val isScanning: Boolean = false,
@@ -22,7 +22,8 @@ data class QualityReviewUiState(
     val pendingDeleteIntentSender: IntentSender? = null,
     val requiresFolderSelection: Boolean = false,
     val error: String? = null,
-    private val filteredQueue: FilteredQueue<ImageQualityItem> = FilteredQueue()
+    private val filteredQueue: FilteredQueue<ImageQualityItem> = FilteredQueue(),
+    private val carriedProgress: ReviewProgress<ImageQualityItem> = ReviewProgress.none()
 ) {
     val filteredQualityItems: List<ImageQualityItem> =
         filteredQueue.get(qualityItems, reviewScoreMin to reviewScoreMax) { all ->
@@ -36,11 +37,39 @@ data class QualityReviewUiState(
             id !in movedToTrashIds
     }
 
-    val firstPendingIndex: Int
-        get() = filteredQualityItems.indexOfFirst(::isPending)
+    private val decisions: List<Set<Long>>
+        get() = listOf(keptImageIds, markedForTrashIds, movedToTrashIds)
 
-    fun indexKeeping(imageId: Long?): Int =
-        filteredQualityItems.indexOfCurrentOrFirstPending({ it.image.id == imageId }, ::isPending)
+    private val progress: ReviewProgress<ImageQualityItem> by lazy {
+        carriedProgress.takeIf { it.isFor(filteredQualityItems, decisions) }
+            ?: ReviewProgress.of(filteredQualityItems, decisions, ::isPending)
+    }
+
+    val firstPendingIndex: Int
+        get() = progress.firstPendingIndex
+
+    fun atFirstPending() = copy(currentIndex = firstPendingIndex, carriedProgress = progress)
+
+    /** Stays on [imageId] while it is pending, otherwise goes to the first pending item. */
+    fun keeping(imageId: Long?): QualityReviewUiState {
+        val index = filteredQualityItems.indexOfFirst { it.image.id == imageId }
+        val stays = index >= 0 && isPending(filteredQualityItems[index])
+        return copy(
+            currentIndex = if (stays) index else firstPendingIndex,
+            carriedProgress = progress
+        )
+    }
+
+    fun keepCurrent() = decideCurrent { copy(keptImageIds = keptImageIds + it) }
+
+    fun markCurrentForTrash() = decideCurrent { copy(markedForTrashIds = markedForTrashIds + it) }
+
+    private inline fun decideCurrent(decide: (Long) -> QualityReviewUiState): QualityReviewUiState {
+        val item = currentItem?.takeIf(::isPending) ?: return this
+        val next = decide(item.image.id)
+        val advanced = progress.afterDecision(next.decisions, next::isPending)
+        return next.copy(currentIndex = advanced.firstPendingIndex, carriedProgress = advanced)
+    }
 
     val totalCount: Int
         get() = filteredQualityItems.size
@@ -58,10 +87,7 @@ data class QualityReviewUiState(
         get() = filteredQualityItems.getOrNull(currentIndex)
 
     val reviewedCount: Int
-        get() = filteredQualityItems.count { item ->
-            val id = item.image.id
-            id in keptImageIds || id in markedForTrashIds || id in movedToTrashIds
-        }
+        get() = progress.reviewedCount
 
     val pendingBatchCount: Int
         get() = markedForTrashIds.size

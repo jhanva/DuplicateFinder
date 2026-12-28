@@ -97,9 +97,7 @@ class OverlayReviewViewModel @Inject constructor(
 
                         val updated = next.copy(overlayItems = scanState.items, error = null)
                         withSamsungGalleryAvailability(
-                            updated.copy(
-                                currentIndex = updated.indexKeeping(current.currentItem?.image?.id)
-                            )
+                            updated.keeping(current.currentItem?.image?.id)
                         )
                     }
                 }
@@ -120,28 +118,18 @@ class OverlayReviewViewModel @Inject constructor(
     }
 
     fun keepCurrent() {
-        val state = _uiState.value
-        if (state.isPaused) return
-        val current = state.currentItem ?: return
+        if (_uiState.value.isPaused) return
 
         _uiState.update {
-            val decided = it.copy(keptImageIds = it.keptImageIds + current.image.id)
-            withSamsungGalleryAvailability(
-                decided.copy(currentIndex = decided.firstPendingIndex)
-            )
+            withSamsungGalleryAvailability(it.keepCurrent())
         }
     }
 
     fun markCurrentForTrash() {
-        val state = _uiState.value
-        if (state.isPaused) return
-        val current = state.currentItem ?: return
+        if (_uiState.value.isPaused) return
 
         _uiState.update {
-            val decided = it.copy(markedForTrashIds = it.markedForTrashIds + current.image.id)
-            withSamsungGalleryAvailability(
-                decided.copy(currentIndex = decided.firstPendingIndex)
-            )
+            withSamsungGalleryAvailability(it.markCurrentForTrash())
         }
     }
 
@@ -221,7 +209,7 @@ class OverlayReviewViewModel @Inject constructor(
                             error = null
                         )
                         withSamsungGalleryAvailability(
-                            updated.copy(currentIndex = updated.firstPendingIndex)
+                            updated.atFirstPending()
                         )
                     } else {
                         withSamsungGalleryAvailability(
@@ -252,7 +240,7 @@ class OverlayReviewViewModel @Inject constructor(
             val rangeMax = maxOf(normalizedMin, normalizedMax)
             val updated = state.copy(minOverlayScore = rangeMin, maxOverlayScore = rangeMax)
             withSamsungGalleryAvailability(
-                updated.copy(currentIndex = updated.firstPendingIndex)
+                updated.atFirstPending()
             )
         }
     }
@@ -376,7 +364,7 @@ class OverlayReviewViewModel @Inject constructor(
         val marked = markedForTrashIds - moved
         val movedSet = movedToTrashIds + moved
         val updated = copy(markedForTrashIds = marked, movedToTrashIds = movedSet)
-        return updated.copy(currentIndex = updated.indexKeeping(currentItem?.image?.id))
+        return updated.keeping(currentItem?.image?.id)
     }
 
     private fun withSamsungGalleryAvailability(state: OverlayReviewUiState): OverlayReviewUiState {

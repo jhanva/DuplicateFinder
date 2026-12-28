@@ -4,7 +4,7 @@ import android.content.IntentSender
 import com.duplicatefinder.domain.model.OverlayReviewItem
 import com.duplicatefinder.domain.model.ScanProgress
 import com.duplicatefinder.presentation.screens.review.FilteredQueue
-import com.duplicatefinder.presentation.screens.review.indexOfCurrentOrFirstPending
+import com.duplicatefinder.presentation.screens.review.ReviewProgress
 
 data class OverlayReviewUiState(
     val isScanning: Boolean = false,
@@ -27,7 +27,8 @@ data class OverlayReviewUiState(
     val samsungGalleryHelperText: String? = null,
     val requiresFolderSelection: Boolean = false,
     val error: String? = null,
-    private val filteredQueue: FilteredQueue<OverlayReviewItem> = FilteredQueue()
+    private val filteredQueue: FilteredQueue<OverlayReviewItem> = FilteredQueue(),
+    private val carriedProgress: ReviewProgress<OverlayReviewItem> = ReviewProgress.none()
 ) {
     val filteredOverlayItems: List<OverlayReviewItem> =
         filteredQueue.get(overlayItems, minOverlayScore to maxOverlayScore) { all ->
@@ -43,11 +44,39 @@ data class OverlayReviewUiState(
             id !in editedInGalleryIds
     }
 
-    val firstPendingIndex: Int
-        get() = filteredOverlayItems.indexOfFirst(::isPending)
+    private val decisions: List<Set<Long>>
+        get() = listOf(keptImageIds, markedForTrashIds, movedToTrashIds, editedInGalleryIds)
 
-    fun indexKeeping(imageId: Long?): Int =
-        filteredOverlayItems.indexOfCurrentOrFirstPending({ it.image.id == imageId }, ::isPending)
+    private val progress: ReviewProgress<OverlayReviewItem> by lazy {
+        carriedProgress.takeIf { it.isFor(filteredOverlayItems, decisions) }
+            ?: ReviewProgress.of(filteredOverlayItems, decisions, ::isPending)
+    }
+
+    val firstPendingIndex: Int
+        get() = progress.firstPendingIndex
+
+    fun atFirstPending() = copy(currentIndex = firstPendingIndex, carriedProgress = progress)
+
+    /** Stays on [imageId] while it is pending, otherwise goes to the first pending item. */
+    fun keeping(imageId: Long?): OverlayReviewUiState {
+        val index = filteredOverlayItems.indexOfFirst { it.image.id == imageId }
+        val stays = index >= 0 && isPending(filteredOverlayItems[index])
+        return copy(
+            currentIndex = if (stays) index else firstPendingIndex,
+            carriedProgress = progress
+        )
+    }
+
+    fun keepCurrent() = decideCurrent { copy(keptImageIds = keptImageIds + it) }
+
+    fun markCurrentForTrash() = decideCurrent { copy(markedForTrashIds = markedForTrashIds + it) }
+
+    private inline fun decideCurrent(decide: (Long) -> OverlayReviewUiState): OverlayReviewUiState {
+        val item = currentItem?.takeIf(::isPending) ?: return this
+        val next = decide(item.image.id)
+        val advanced = progress.afterDecision(next.decisions, next::isPending)
+        return next.copy(currentIndex = advanced.firstPendingIndex, carriedProgress = advanced)
+    }
 
     val totalCount: Int
         get() = filteredOverlayItems.size
@@ -62,13 +91,7 @@ data class OverlayReviewUiState(
         get() = filteredOverlayItems.getOrNull(currentIndex)
 
     val reviewedCount: Int
-        get() = filteredOverlayItems.count { item ->
-            val id = item.image.id
-            id in keptImageIds ||
-                id in markedForTrashIds ||
-                id in movedToTrashIds ||
-                id in editedInGalleryIds
-        }
+        get() = progress.reviewedCount
 
     val pendingBatchCount: Int
         get() = markedForTrashIds.size

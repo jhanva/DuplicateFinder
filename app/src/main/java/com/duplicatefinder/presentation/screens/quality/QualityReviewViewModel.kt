@@ -81,9 +81,7 @@ class QualityReviewViewModel @Inject constructor(
                         if (scanState.items.isEmpty()) return@update next
 
                         val updated = next.copy(qualityItems = scanState.items, error = null)
-                        updated.copy(
-                            currentIndex = updated.indexKeeping(current.currentItem?.image?.id)
-                        )
+                        updated.keeping(current.currentItem?.image?.id)
                     }
                 }
             } catch (e: CancellationException) {
@@ -103,24 +101,18 @@ class QualityReviewViewModel @Inject constructor(
     }
 
     fun keepCurrent() {
-        val state = _uiState.value
-        if (state.isPaused) return
-        val current = state.currentItem ?: return
+        if (_uiState.value.isPaused) return
 
         _uiState.update {
-            val decided = it.copy(keptImageIds = it.keptImageIds + current.image.id)
-            decided.copy(currentIndex = decided.firstPendingIndex)
+            it.keepCurrent()
         }
     }
 
     fun markCurrentForTrash() {
-        val state = _uiState.value
-        if (state.isPaused) return
-        val current = state.currentItem ?: return
+        if (_uiState.value.isPaused) return
 
         _uiState.update {
-            val decided = it.copy(markedForTrashIds = it.markedForTrashIds + current.image.id)
-            decided.copy(currentIndex = decided.firstPendingIndex)
+            it.markCurrentForTrash()
         }
     }
 
@@ -137,7 +129,7 @@ class QualityReviewViewModel @Inject constructor(
             val rangeMin = minOf(normalizedMin, normalizedMax)
             val rangeMax = maxOf(normalizedMin, normalizedMax)
             val updated = state.copy(reviewScoreMin = rangeMin, reviewScoreMax = rangeMax)
-            updated.copy(currentIndex = updated.firstPendingIndex)
+            updated.atFirstPending()
         }
     }
 
@@ -259,6 +251,6 @@ class QualityReviewViewModel @Inject constructor(
         val marked = markedForTrashIds - moved
         val movedSet = movedToTrashIds + moved
         val updated = copy(markedForTrashIds = marked, movedToTrashIds = movedSet)
-        return updated.copy(currentIndex = updated.indexKeeping(currentItem?.image?.id))
+        return updated.keeping(currentItem?.image?.id)
     }
 }

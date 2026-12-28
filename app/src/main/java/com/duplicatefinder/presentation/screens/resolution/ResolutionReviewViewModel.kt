@@ -105,9 +105,7 @@ class ResolutionReviewViewModel @Inject constructor(
                                 reviewMegapixelMax = reviewMax,
                                 error = null
                             )
-                            updated.copy(
-                                currentIndex = updated.indexKeeping(current.currentItem?.image?.id)
-                            )
+                            updated.keeping(current.currentItem?.image?.id)
                         } else {
                             current.copy(
                                 isScanning = !isComplete,
@@ -133,24 +131,18 @@ class ResolutionReviewViewModel @Inject constructor(
     }
 
     fun keepCurrent() {
-        val state = _uiState.value
-        if (state.isPaused) return
-        val current = state.currentItem ?: return
+        if (_uiState.value.isPaused) return
 
         _uiState.update {
-            val decided = it.copy(keptImageIds = it.keptImageIds + current.image.id)
-            decided.copy(currentIndex = decided.firstPendingIndex)
+            it.keepCurrent()
         }
     }
 
     fun markCurrentForTrash() {
-        val state = _uiState.value
-        if (state.isPaused) return
-        val current = state.currentItem ?: return
+        if (_uiState.value.isPaused) return
 
         _uiState.update {
-            val decided = it.copy(markedForTrashIds = it.markedForTrashIds + current.image.id)
-            decided.copy(currentIndex = decided.firstPendingIndex)
+            it.markCurrentForTrash()
         }
     }
 
@@ -168,7 +160,7 @@ class ResolutionReviewViewModel @Inject constructor(
             val rangeMin = minOf(normalizedMin, normalizedMax)
             val rangeMax = maxOf(normalizedMin, normalizedMax)
             val updated = state.copy(reviewMegapixelMin = rangeMin, reviewMegapixelMax = rangeMax)
-            updated.copy(currentIndex = updated.firstPendingIndex)
+            updated.atFirstPending()
         }
     }
 
@@ -286,7 +278,7 @@ class ResolutionReviewViewModel @Inject constructor(
         val marked = markedForTrashIds - moved
         val movedSet = movedToTrashIds + moved
         val updated = copy(markedForTrashIds = marked, movedToTrashIds = movedSet)
-        return updated.copy(currentIndex = updated.indexKeeping(currentItem?.image?.id))
+        return updated.keeping(currentItem?.image?.id)
     }
 
     private fun normalizeMegapixels(value: Float): Float {
