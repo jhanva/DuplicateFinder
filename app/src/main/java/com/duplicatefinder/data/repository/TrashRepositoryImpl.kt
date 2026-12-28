@@ -146,7 +146,11 @@ class TrashRepositoryImpl @Inject constructor(
     override suspend fun restoreFromTrash(items: List<TrashItem>): Result<Int> =
         forEachTrashItem({ items }) { item ->
             val trashFile = File(item.trashPath)
-            if (!trashFile.isFile) return@forEachTrashItem false
+            // An empty or truncated copy may be all that is left: keep it and its entry.
+            val length = trashFile.length()
+            if (!trashFile.isFile || length == 0L || length < item.size) {
+                return@forEachTrashItem false
+            }
 
             val restored = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 restoreWithMediaStore(item, trashFile)
@@ -193,11 +197,16 @@ class TrashRepositoryImpl @Inject constructor(
         try {
             val input = context.contentResolver.openInputStream(image.uri)
                 ?: throw IOException("Failed to open source image: ${image.name}")
-            input.use { source ->
+            val copied = input.use { source ->
                 FileOutputStream(trashFile).use { output ->
-                    source.copyTo(output)
-                    output.fd.sync()
+                    source.copyTo(output).also { output.fd.sync() }
                 }
+            }
+            // A stream can end early without throwing. A size <= 0 is unknown.
+            if (copied <= 0 || trashFile.length() != copied ||
+                (image.size > 0 && copied != image.size)
+            ) {
+                throw IOException("Incomplete copy of source image: ${image.name}")
             }
 
             entryId = trashDao.insert(
@@ -206,7 +215,7 @@ class TrashRepositoryImpl @Inject constructor(
                     originalPath = image.path,
                     trashPath = trashFile.absolutePath,
                     name = image.name,
-                    size = image.size,
+                    size = copied,
                     mimeType = image.mimeType,
                     deletedAt = deletedAt,
                     expiresAt = expiresAt
@@ -224,14 +233,14 @@ class TrashRepositoryImpl @Inject constructor(
 
     /** Undoes a failed move. Once recorded, a copy is only dropped if the source survives. */
     private suspend fun discardCopy(sourceUri: Uri, entryId: Long?, trashFile: File) {
-        if (entryId != null) {
+        if (entryId == null) {
+            trashFile.delete()
+        } else {
             val sourceSurvives = runCatching {
                 context.contentResolver.openInputStream(sourceUri)?.use { true }
             }.getOrNull() == true
-            if (!sourceSurvives) return
-            if (runCatching { trashDao.deleteByIds(listOf(entryId)) }.isFailure) return
+            if (sourceSurvives) runCatching { removeFromTrash(entryId, trashFile) }
         }
-        trashFile.delete()
     }
 
     /** Runs [action] on each item, counting successes; one failure does not stop the rest. */
@@ -302,7 +311,9 @@ class TrashRepositoryImpl @Inject constructor(
         try {
             FileInputStream(trashFile).use { input ->
                 FileOutputStream(target).use { output ->
-                    input.copyTo(output)
+                    if (input.copyTo(output) != trashFile.length()) {
+                        throw IOException("Incomplete restore: ${item.name}")
+                    }
                     output.fd.sync()
                 }
             }

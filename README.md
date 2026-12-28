@@ -112,7 +112,8 @@ app/src/main/java/com/duplicatefinder/
 - Metadata stored in Room database (original path, deletion date, expiry)
 - WorkManager runs daily to clean expired items (30 days default)
 - Users can restore or permanently delete from trash
-- Each entry is recorded before its source is deleted, so a failed move never loses the image
+- The source is deleted only after a non-empty copy, matching the image size when known, is recorded
+- Empty or truncated trash copies are not restored and are not removed by a restore attempt
 - Restore never overwrites an existing file; entries remain until their trash copy is physically deleted
 
 ### Watermark/Overlay Review (offline model)

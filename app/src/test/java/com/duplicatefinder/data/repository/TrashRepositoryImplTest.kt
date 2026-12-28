@@ -260,6 +260,96 @@ class TrashRepositoryImplTest {
         assertTrue(dao.rows.isEmpty())
     }
 
+    @Test
+    fun `move keeps source on early EOF without exception`() = runBlocking {
+        val (image, file) = source(1)
+        Mockito.doAnswer { content.copyOf(2).inputStream() }
+            .`when`(resolver).openInputStream(image.uri)
+
+        assertTrue(repository.moveToTrash(listOf(image)).isFailure)
+
+        assertArrayEquals(content, file.readBytes())
+        assertTrue(dao.rows.isEmpty())
+        assertTrue(trashFiles().isEmpty())
+    }
+
+    @Test
+    fun `move keeps source when the stream is empty, even with unknown size`() = runBlocking {
+        for ((id, size) in listOf(1L to content.size.toLong(), 2L to 0L)) {
+            val (image, file) = source(id)
+            Mockito.doAnswer { ByteArray(0).inputStream() }
+                .`when`(resolver).openInputStream(image.uri)
+
+            assertTrue(repository.moveToTrash(listOf(image.copy(size = size))).isFailure)
+
+            assertTrue(file.exists())
+        }
+        assertTrue(dao.rows.isEmpty())
+        assertTrue(trashFiles().isEmpty())
+    }
+
+    @Test
+    fun `move keeps source when the stream exceeds the known size`() = runBlocking {
+        val (image, file) = source(1)
+
+        assertTrue(repository.moveToTrash(listOf(image.copy(size = 3))).isFailure)
+
+        assertTrue(file.exists())
+        assertTrue(dao.rows.isEmpty())
+    }
+
+    @Test
+    fun `move with unknown size records the copied length`() = runBlocking {
+        val (image, file) = source(1)
+
+        assertEquals(1, repository.moveToTrash(listOf(image.copy(size = 0))).getOrThrow())
+
+        assertTrue(!file.exists())
+        assertEquals(content.size.toLong(), dao.rows.values.single().size)
+    }
+
+    @Test
+    fun `failed move keeps the row when the copy cannot be deleted`() = runBlocking {
+        val (image, file) = source(1, deletes = false)
+        dao.afterInsert = {
+            val copy = trashFiles().single()
+            copy.delete()
+            copy.mkdirs()
+            File(copy, "child").writeText("x")
+        }
+
+        assertTrue(repository.moveToTrash(listOf(image)).isFailure)
+
+        assertTrue(file.exists())
+        assertEquals(1, dao.rows.size)
+    }
+
+    @Test
+    fun `truncated or empty copy is neither restored nor removed`() = runBlocking {
+        val original = File(temp.root, "album/photo.jpg")
+        val truncated = trashed(1, original.absolutePath)
+        File(truncated.trashPath).writeBytes(content.copyOf(2))
+        val empty = trashed(2, original.absolutePath).copy(size = 0)
+        File(empty.trashPath).writeBytes(ByteArray(0))
+
+        assertEquals(0, repository.restoreFromTrash(listOf(truncated, empty)).getOrThrow())
+
+        assertTrue(!original.exists())
+        assertTrue(File(truncated.trashPath).exists())
+        assertTrue(File(empty.trashPath).exists())
+        assertEquals(setOf(1L, 2L), dao.rows.keys)
+    }
+
+    @Test
+    fun `restore accepts unknown size`() = runBlocking {
+        val original = File(temp.root, "album/photo.jpg")
+        val item = trashed(1, original.absolutePath).copy(size = 0)
+
+        assertEquals(1, repository.restoreFromTrash(listOf(item)).getOrThrow())
+
+        assertArrayEquals(content, original.readBytes())
+    }
+
     private class FakeTrashDao : TrashDao {
         val rows = linkedMapOf<Long, TrashEntity>()
         var failInsert = false
