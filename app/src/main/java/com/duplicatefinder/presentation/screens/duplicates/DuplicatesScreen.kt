@@ -44,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -227,8 +228,9 @@ fun DuplicatesScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = stringResource(
-                                        R.string.duplicates_groups,
+                                    text = pluralStringResource(
+                                        R.plurals.duplicates_groups,
+                                        uiState.filteredGroups.size,
                                         uiState.filteredGroups.size
                                     ),
                                     style = MaterialTheme.typography.bodyMedium

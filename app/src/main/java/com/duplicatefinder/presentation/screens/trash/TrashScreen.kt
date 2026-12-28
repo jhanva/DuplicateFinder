@@ -53,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -209,7 +210,11 @@ fun TrashScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = stringResource(R.string.trash_items, uiState.trashItems.size),
+                                text = pluralStringResource(
+                                    R.plurals.trash_items,
+                                    uiState.trashItems.size,
+                                    uiState.trashItems.size
+                                ),
                                 style = MaterialTheme.typography.bodyMedium
                             )
 
@@ -221,7 +226,11 @@ fun TrashScreen(
                         }
 
                         Text(
-                            text = stringResource(R.string.trash_auto_delete, uiState.autoDeleteDays),
+                            text = pluralStringResource(
+                                R.plurals.trash_auto_delete,
+                                uiState.autoDeleteDays,
+                                uiState.autoDeleteDays
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 16.dp)

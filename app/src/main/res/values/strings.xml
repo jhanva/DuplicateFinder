@@ -49,9 +49,12 @@
     <string name="quality_pause">Pause review</string>
     <string name="quality_resume">Resume review</string>
     <string name="quality_filter_title">Review range</string>
-    <string name="quality_filter_description">Only images with score between %1$d and %2$d will appear in the queue.</string>
+    <string name="quality_filter_description">Only images with a score in this range will appear in the queue: %1$d-%2$d.</string>
     <string name="quality_filter_range_value">%1$d-%2$d/100</string>
-    <string name="quality_filter_showing">Showing %1$d of %2$d scanned images</string>
+    <plurals name="quality_filter_showing">
+        <item quantity="one">Showing %1$d of %2$d scanned image</item>
+        <item quantity="other">Showing %1$d of %2$d scanned images</item>
+    </plurals>
     <string name="quality_filter_empty_title">No images match the current filter</string>
     <string name="quality_filter_empty_subtitle">Adjust the score range to include more images in this review.</string>
     <string name="quality_review_progress">Image %1$d of %2$d</string>
@@ -76,9 +79,12 @@
     <string name="overlay_pause">Pause review</string>
     <string name="overlay_resume">Resume review</string>
     <string name="overlay_filter_title">Overlay score range</string>
-    <string name="overlay_filter_description">Only candidates scored between %1$d and %2$d will appear in the queue.</string>
+    <string name="overlay_filter_description">Only candidates with a score in this range will appear in the queue: %1$d-%2$d.</string>
     <string name="overlay_filter_range_value">%1$d-%2$d/100</string>
-    <string name="overlay_filter_showing">Showing %1$d of %2$d detected candidates</string>
+    <plurals name="overlay_filter_showing">
+        <item quantity="one">Showing %1$d of %2$d detected candidate</item>
+        <item quantity="other">Showing %1$d of %2$d detected candidates</item>
+    </plurals>
     <string name="overlay_filter_empty_title">No images match the current score range</string>
     <string name="overlay_filter_empty_subtitle">Lower the minimum score to review more possible overlays.</string>
     <string name="overlay_review_progress">Image %1$d of %2$d</string>
@@ -110,7 +116,10 @@
     <string name="resolution_filter_title">Megapixel range</string>
     <string name="resolution_filter_description">Only images between %1$.1f MP and %2$.1f MP will appear in the queue.</string>
     <string name="resolution_filter_range_value">%1$.1f-%2$.1f MP</string>
-    <string name="resolution_filter_showing">Showing %1$d of %2$d scanned images</string>
+    <plurals name="resolution_filter_showing">
+        <item quantity="one">Showing %1$d of %2$d scanned image</item>
+        <item quantity="other">Showing %1$d of %2$d scanned images</item>
+    </plurals>
     <string name="resolution_filter_empty_title">No images match the current range</string>
     <string name="resolution_filter_empty_subtitle">Increase the megapixel range to review more images.</string>
     <string name="resolution_review_progress">Image %1$d of %2$d</string>
@@ -131,7 +140,10 @@
     <string name="duplicates_title">Duplicates</string>
     <string name="duplicates_empty">No duplicates found</string>
     <string name="duplicates_select_folders">Select folders to scan from the Home screen</string>
-    <string name="duplicates_groups">%1$d groups found</string>
+    <plurals name="duplicates_groups">
+        <item quantity="one">%1$d group found</item>
+        <item quantity="other">%1$d groups found</item>
+    </plurals>
     <string name="duplicates_select_all">Select All</string>
     <string name="duplicates_deselect_all">Deselect All</string>
     <string name="duplicates_delete_selected">Delete Selected</string>
@@ -140,11 +152,17 @@
     <!-- Trash Screen -->
     <string name="trash_title">Trash</string>
     <string name="trash_empty">Trash is empty</string>
-    <string name="trash_items">%1$d items</string>
+    <plurals name="trash_items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
     <string name="trash_restore">Restore</string>
     <string name="trash_delete_permanently">Delete Permanently</string>
     <string name="trash_empty_trash">Empty Trash</string>
-    <string name="trash_auto_delete">Items will be deleted after %1$d days</string>
+    <plurals name="trash_auto_delete">
+        <item quantity="one">Items will be deleted after %1$d day</item>
+        <item quantity="other">Items will be deleted after %1$d days</item>
+    </plurals>
 
     <!-- Settings Screen -->
     <string name="settings_title">Settings</string>
@@ -164,14 +182,23 @@
 
     <!-- Dialogs -->
     <string name="dialog_delete_title">Move to Trash?</string>
-    <string name="dialog_delete_message">%1$d images will be moved to trash. You can restore them before they are auto-deleted.</string>
+    <plurals name="dialog_delete_message">
+        <item quantity="one">%1$d image will be moved to trash. You can restore it before it is auto-deleted.</item>
+        <item quantity="other">%1$d images will be moved to trash. You can restore them before they are auto-deleted.</item>
+    </plurals>
     <string name="dialog_delete_confirm">Move to Trash</string>
     <string name="dialog_delete_permanent_title">Delete Permanently?</string>
-    <string name="dialog_delete_permanent_message">%1$d images will be permanently deleted. This action cannot be undone.</string>
+    <plurals name="dialog_delete_permanent_message">
+        <item quantity="one">%1$d image will be permanently deleted. This action cannot be undone.</item>
+        <item quantity="other">%1$d images will be permanently deleted. This action cannot be undone.</item>
+    </plurals>
     <string name="dialog_delete_permanent_confirm">Delete</string>
     <string name="dialog_cancel">Cancel</string>
     <string name="dialog_restore_title">Restore Images?</string>
-    <string name="dialog_restore_message">%1$d images will be restored to their original location.</string>
+    <plurals name="dialog_restore_message">
+        <item quantity="one">%1$d image will be restored to its original location.</item>
+        <item quantity="other">%1$d images will be restored to their original location.</item>
+    </plurals>
     <string name="dialog_restore_confirm">Restore</string>
 
     <!-- Filters -->
