@@ -5,11 +5,13 @@ import android.content.res.AssetManager
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.Mockito
 import java.io.File
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Files
@@ -49,6 +51,37 @@ class OverlayModelAssetInstallerTest {
     fun `truncated model with a current manifest is reinstalled`() {
         File(bundleDir, "bundle.json").writeBytes(manifest)
         File(bundleDir, "det.onnx").writeBytes(model.copyOf(100))
+
+        runBlocking { installer().installIfNeeded() }
+
+        assertArrayEquals(model, File(bundleDir, "det.onnx").readBytes())
+    }
+
+    @Test
+    fun `comparison reads blocks and tolerates short reads`() {
+        val large = ByteArray(150_000) { (it % 251).toByte() }
+        var singleByteReads = 0
+        modelStream = {
+            object : FilterInputStream(large.inputStream()) {
+                override fun read(): Int = super.read().also { singleByteReads++ }
+                override fun read(b: ByteArray, off: Int, len: Int): Int =
+                    super.read(b, off, minOf(len, 1_000))
+            }
+        }
+        File(bundleDir, "bundle.json").writeBytes(manifest)
+        val installed = File(bundleDir, "det.onnx").apply { writeBytes(large) }
+        installed.setLastModified(1_000L)
+
+        runBlocking { installer().installIfNeeded() }
+
+        assertEquals(1_000L, installed.lastModified())
+        assertEquals(0, singleByteReads)
+    }
+
+    @Test
+    fun `difference in the last block is reinstalled`() {
+        File(bundleDir, "bundle.json").writeBytes(manifest)
+        File(bundleDir, "det.onnx").writeBytes(model.copyOf().also { it[it.lastIndex]++ })
 
         runBlocking { installer().installIfNeeded() }
 

@@ -74,17 +74,33 @@ class OverlayModelAssetInstallerImpl @Inject constructor(
     private fun matchesAsset(name: String): Boolean {
         val installed = File(bundleDir, name)
         if (!installed.isFile) return false
-        return openAsset(name).buffered().use { expected ->
-            installed.inputStream().buffered().use { actual ->
-                var expectedByte: Int
-                var actualByte: Int
-                do {
-                    expectedByte = expected.read()
-                    actualByte = actual.read()
-                } while (expectedByte == actualByte && expectedByte != -1)
-                expectedByte == actualByte
-            }
+        return openAsset(name).use { expected ->
+            installed.inputStream().use { actual -> sameContent(expected, actual) }
         }
+    }
+
+    private fun sameContent(expected: InputStream, actual: InputStream): Boolean {
+        val expectedBlock = ByteArray(COMPARE_BLOCK_SIZE)
+        val actualBlock = ByteArray(COMPARE_BLOCK_SIZE)
+        do {
+            val length = expected.fill(expectedBlock)
+            // Bytes past `length` are left from the previous block, already equal.
+            if (actual.fill(actualBlock) != length || !expectedBlock.contentEquals(actualBlock)) {
+                return false
+            }
+        } while (length == COMPARE_BLOCK_SIZE)
+        return true
+    }
+
+    /** A single read may return fewer bytes than requested before the end. */
+    private fun InputStream.fill(block: ByteArray): Int {
+        var length = 0
+        while (length < block.size) {
+            val read = read(block, length, block.size - length)
+            if (read < 0) break
+            length += read
+        }
+        return length
     }
 
     private fun copyAsset(name: String) {
@@ -117,5 +133,6 @@ class OverlayModelAssetInstallerImpl @Inject constructor(
     companion object {
         private const val ASSET_DIR = "overlay_models"
         private const val MANIFEST_FILE_NAME = "bundle.json"
+        private const val COMPARE_BLOCK_SIZE = 64 * 1024
     }
 }
