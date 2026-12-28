@@ -3,6 +3,7 @@ package com.duplicatefinder.data.repository
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
+import android.os.storage.StorageManager
 import com.duplicatefinder.data.local.datastore.SettingsDataStore
 import com.duplicatefinder.data.local.db.dao.TrashDao
 import com.duplicatefinder.data.local.db.entities.TrashEntity
@@ -19,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -27,6 +29,7 @@ import org.mockito.Mockito
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.UUID
 
 class TrashRepositoryImplTest {
 
@@ -36,14 +39,22 @@ class TrashRepositoryImplTest {
     private val dao = FakeTrashDao()
     private val resolver = Mockito.mock(ContentResolver::class.java)
     private val content = byteArrayOf(1, 2, 3, 4)
+    private val storage = Mockito.mock(StorageManager::class.java)
+    private val volume = UUID.randomUUID()
+
+    private var freeBytes = Long.MAX_VALUE
+    private var allocatableBytes = Long.MAX_VALUE
 
     private val repository by lazy {
         val context = Mockito.mock(Context::class.java)
         Mockito.`when`(context.filesDir).thenReturn(temp.root)
         Mockito.`when`(context.contentResolver).thenReturn(resolver)
+        Mockito.`when`(context.getSystemService(StorageManager::class.java)).thenReturn(storage)
+        Mockito.`when`(storage.getUuidForPath(File(temp.root, ".trash"))).thenReturn(volume)
+        Mockito.`when`(storage.getAllocatableBytes(volume)).thenAnswer { allocatableBytes }
         val settings = Mockito.mock(SettingsDataStore::class.java)
         Mockito.`when`(settings.autoDeleteDays).thenReturn(flowOf(30))
-        TrashRepositoryImpl(context, dao, settings)
+        TrashRepositoryImpl(context, dao, settings).also { it.freeBytesOf = { freeBytes } }
     }
 
     /** A source image backed by a real file; deleting its Uri deletes the file. */
@@ -348,6 +359,67 @@ class TrashRepositoryImplTest {
         assertEquals(1, repository.restoreFromTrash(listOf(item)).getOrThrow())
 
         assertArrayEquals(content, original.readBytes())
+    }
+
+    @Test
+    fun `move needs both free and allocatable space beyond the margin`() = runBlocking {
+        val (image, file) = source(1)
+        val required = content.size + 200L * 1024 * 1024
+
+        for ((free, allocatable) in listOf(
+            required - 1 to Long.MAX_VALUE,
+            Long.MAX_VALUE to required - 1,
+            0L to Long.MAX_VALUE,
+            Long.MAX_VALUE to 0L
+        )) {
+            freeBytes = free
+            allocatableBytes = allocatable
+            assertTrue(repository.moveToTrash(listOf(image)).isFailure)
+        }
+        assertTrue(file.exists())
+        assertTrue(dao.rows.isEmpty())
+        assertTrue(trashFiles().isEmpty())
+
+        freeBytes = required
+        allocatableBytes = required
+        assertEquals(1, repository.moveToTrash(listOf(image)).getOrThrow())
+    }
+
+    @Test
+    fun `move falls back to free space when allocatable bytes are unavailable`() = runBlocking {
+        val (image, _) = source(1)
+        repository // built first: its stubbing calls getUuidForPath
+        Mockito.doThrow(IOException("no volume")).`when`(storage)
+            .getUuidForPath(File(temp.root, ".trash"))
+
+        freeBytes = 0L
+        assertTrue(repository.moveToTrash(listOf(image)).isFailure)
+
+        freeBytes = Long.MAX_VALUE
+        assertEquals(1, repository.moveToTrash(listOf(image)).getOrThrow())
+    }
+
+    @Test
+    fun `historical shared storage paths keep their relative folder`() {
+        for (prefix in listOf(
+            "/storage/emulated/0/",
+            "storage/emulated/0/",
+            "/storage/self/primary/",
+            "storage/self/primary/",
+            "/storage/1A2B-3C4D/",
+            "storage/1A2B-3C4D/",
+            "/sdcard/",
+            "sdcard/",
+            "/",
+            ""
+        )) {
+            assertEquals(prefix, "DCIM/Camera/", extractRelativePath("${prefix}DCIM/Camera/a.jpg"))
+        }
+        assertEquals("DCIM/", extractRelativePath(" \\sdcard\\DCIM\\a.jpg "))
+        assertEquals("sdcard/", extractRelativePath("//sdcard/a.jpg"))
+        for (path in listOf("", "a.jpg", "/sdcard", "/sdcard/a.jpg", "/storage/emulated/0")) {
+            assertNull(path, extractRelativePath(path))
+        }
     }
 
     private class FakeTrashDao : TrashDao {

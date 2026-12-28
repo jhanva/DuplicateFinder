@@ -111,7 +111,7 @@ Quality, resolution and watermark reviews show results while the scan is still r
 ### Trash System
 
 - Deleted images are moved to app's internal `.trash/` folder
-- Free storage space is verified before copying a batch into trash
+- A batch is copied into trash only if it fits, plus a 200 MB margin, in both the free and the allocatable storage space
 - Metadata stored in Room database (original path, deletion date, expiry)
 - WorkManager runs daily to clean expired items (30 days default)
 - Users can restore or permanently delete from trash
