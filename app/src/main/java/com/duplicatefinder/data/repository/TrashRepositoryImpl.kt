@@ -5,7 +5,10 @@ import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.os.StatFs
+import android.os.storage.StorageManager
 import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import com.duplicatefinder.data.local.datastore.SettingsDataStore
 import com.duplicatefinder.data.local.db.dao.TrashDao
 import com.duplicatefinder.data.local.db.entities.TrashEntity
@@ -43,6 +46,9 @@ class TrashRepositoryImpl @Inject constructor(
         File(context.filesDir, TRASH_FOLDER).also { it.mkdirs() }
     }
 
+    /** Replaced by JVM tests, which have no StatFs implementation. */
+    internal var freeBytesOf: (File) -> Long = { StatFs(it.path).availableBytes }
+
     // Serializes every operation that creates or destroys trash copies, so that
     // emptying never removes the copy of an image whose source is still being moved.
     private val trashMutex = Mutex()
@@ -66,8 +72,7 @@ class TrashRepositoryImpl @Inject constructor(
                 // A large batch (e.g. "select all" over an 80k library) can be
                 // many GB, so fail fast instead of filling the device mid-copy.
                 val requiredBytes = images.sumOf { it.size } + FREE_SPACE_MARGIN_BYTES
-                val usableBytes = trashDir.usableSpace
-                if (usableBytes in 1 until requiredBytes) {
+                if (availableTrashBytes() < requiredBytes) {
                     return@withContext Result.failure(
                         IOException(
                             "Not enough free storage to move ${images.size} image(s) to trash. " +
@@ -186,6 +191,21 @@ class TrashRepositoryImpl @Inject constructor(
     }
 
     /**
+     * The lower of what the system would allocate and what is free right now:
+     * allocatable bytes can include caches that a plain write does not evict.
+     */
+    private fun availableTrashBytes(): Long {
+        val freeBytes = freeBytesOf(trashDir)
+        val allocatableBytes = try {
+            context.getSystemService(StorageManager::class.java)
+                ?.let { it.getAllocatableBytes(it.getUuidForPath(trashDir)) }
+        } catch (e: IOException) {
+            null
+        }
+        return minOf(freeBytes, allocatableBytes ?: freeBytes)
+    }
+
+    /**
      * The entry is recorded before the source is deleted: at any point of failure
      * the image survives either at its source or as a restorable trash entry.
      */
@@ -277,6 +297,7 @@ class TrashRepositoryImpl @Inject constructor(
         return true
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     private fun restoreWithMediaStore(item: TrashItem, trashFile: File): Boolean {
         val relativePath = extractRelativePath(item.originalPath)
         val collection = MediaStore.Images.Media.getContentUri(resolveVolumeName(item.originalUri))
@@ -339,33 +360,7 @@ class TrashRepositoryImpl @Inject constructor(
         return target
     }
 
-    private fun extractRelativePath(originalPath: String): String? {
-        if (originalPath.isBlank()) return null
-
-        val normalized = originalPath.replace('\\', '/').trim()
-        val relativePath = when {
-            normalized.startsWith("/storage/emulated/0/") ->
-                normalized.removePrefix("/storage/emulated/0/")
-            normalized.startsWith("storage/emulated/0/") ->
-                normalized.removePrefix("storage/emulated/0/")
-            normalized.startsWith("/storage/self/primary/") ->
-                normalized.removePrefix("/storage/self/primary/")
-            normalized.startsWith("storage/self/primary/") ->
-                normalized.removePrefix("storage/self/primary/")
-            normalized.startsWith("/storage/") ->
-                normalized.removePrefix("/storage/").substringAfter('/', "")
-            normalized.startsWith("storage/") ->
-                normalized.removePrefix("storage/").substringAfter('/', "")
-            normalized.startsWith("/sdcard/") ->
-                normalized.removePrefix("/sdcard/")
-            normalized.startsWith("sdcard/") ->
-                normalized.removePrefix("sdcard/")
-            else -> normalized.trimStart('/')
-        }
-        val parent = relativePath.substringBeforeLast('/', "")
-        return if (parent.isBlank()) null else "$parent/"
-    }
-
+    @RequiresApi(Build.VERSION_CODES.Q)
     private fun resolveVolumeName(originalUri: Uri): String {
         return originalUri.pathSegments.firstOrNull()
             ?.takeIf { it.isNotBlank() }
@@ -388,4 +383,27 @@ class TrashRepositoryImpl @Inject constructor(
         private const val TRASH_FOLDER = ".trash"
         private const val FREE_SPACE_MARGIN_BYTES = 200L * 1024 * 1024
     }
+}
+
+/**
+ * MediaStore RELATIVE_PATH of a recorded path. Rows written by any version may
+ * hold any of the shared storage aliases; this only parses them, never opens them.
+ */
+internal fun extractRelativePath(originalPath: String): String? {
+    if (originalPath.isBlank()) return null
+
+    val normalized = originalPath.replace('\\', '/').trim()
+    val unrooted = normalized.removePrefix("/")
+    val root = unrooted.substringBefore('/')
+    val belowRoot = unrooted.substringAfter('/', "")
+    val relativePath = when {
+        unrooted == root -> unrooted
+        root == "sdcard" -> belowRoot
+        root != "storage" -> normalized.trimStart('/')
+        belowRoot.startsWith("emulated/0/") -> belowRoot.removePrefix("emulated/0/")
+        belowRoot.startsWith("self/primary/") -> belowRoot.removePrefix("self/primary/")
+        else -> belowRoot.substringAfter('/', "")
+    }
+    val parent = relativePath.substringBeforeLast('/', "")
+    return if (parent.isBlank()) null else "$parent/"
 }
