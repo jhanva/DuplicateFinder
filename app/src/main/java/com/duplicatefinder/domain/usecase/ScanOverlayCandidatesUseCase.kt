@@ -35,7 +35,7 @@ class ScanOverlayCandidatesUseCase @Inject constructor(
     operator fun invoke(
         folders: Set<String>,
         modelVersion: String = DEFAULT_MODEL_VERSION,
-        reviewThreshold: Float = DEFAULT_REVIEW_THRESHOLD
+        reviewThreshold: Float = MIN_REVIEW_SCORE
     ): Flow<OverlayScanState> = flow {
         val resolvedModelVersion = overlayModelBundleRepository.getActiveBundleInfo()
             ?.bundleVersion
@@ -168,7 +168,8 @@ class ScanOverlayCandidatesUseCase @Inject constructor(
 
     companion object {
         private const val BATCH_SIZE = 200
-        private const val DEFAULT_REVIEW_THRESHOLD = 0.6f
+        /** Lowest score kept in memory, and therefore the floor of the review filter. */
+        const val MIN_REVIEW_SCORE = 0.6f
         private const val DEFAULT_MODEL_VERSION = "overlay-bundle-v1"
     }
 }

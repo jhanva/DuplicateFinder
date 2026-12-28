@@ -57,10 +57,13 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.duplicatefinder.R
 import com.duplicatefinder.domain.model.OverlayReviewItem
+import com.duplicatefinder.domain.model.ScanPhase
+import com.duplicatefinder.domain.usecase.ScanOverlayCandidatesUseCase
 import com.duplicatefinder.presentation.components.ReviewEmptyState
 import com.duplicatefinder.presentation.components.ReviewNoFilterMatchesContent
 import com.duplicatefinder.presentation.components.ScanProgressIndicator
 import com.duplicatefinder.util.extension.formatFileSize
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -190,6 +193,14 @@ fun OverlayReviewScreen(
                     )
                 }
 
+                uiState.hasScanFailed -> {
+                    ReviewEmptyState(
+                        title = stringResource(R.string.overlay_scan_failed_title),
+                        subtitle = stringResource(R.string.overlay_scan_failed_subtitle),
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
+
                 uiState.hasNoResults -> {
                     ReviewEmptyState(
                         title = stringResource(R.string.overlay_no_results_title),
@@ -214,6 +225,11 @@ fun OverlayReviewScreen(
         }
     }
 }
+
+// A scan that stopped before completing must not read as "no watermarks".
+private val OverlayReviewUiState.hasScanFailed: Boolean
+    get() = !isScanning && !requiresFolderSelection && overlayItems.isEmpty() &&
+        scanProgress.phase in setOf(ScanPhase.LOADING, ScanPhase.ANALYZING, ScanPhase.ERROR)
 
 @Composable
 private fun LoadedOverlayReviewState(
@@ -303,6 +319,10 @@ private fun OverlayFilterCard(
     totalCount: Int,
     onRangeChange: (Float, Float) -> Unit
 ) {
+    val scoreRange = ScanOverlayCandidatesUseCase.MIN_REVIEW_SCORE..1f
+    val selectedMin = minOverlayScore.coerceIn(scoreRange)
+    val selectedMax = maxOverlayScore.coerceIn(scoreRange)
+
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant
@@ -325,8 +345,8 @@ private fun OverlayFilterCard(
                     Text(
                         text = stringResource(
                             R.string.overlay_filter_description,
-                            (minOverlayScore * 100).toInt(),
-                            (maxOverlayScore * 100).toInt()
+                            (selectedMin * 100).roundToInt(),
+                            (selectedMax * 100).roundToInt()
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -338,8 +358,8 @@ private fun OverlayFilterCard(
                 Text(
                     text = stringResource(
                         R.string.overlay_filter_range_value,
-                        (minOverlayScore * 100).toInt(),
-                        (maxOverlayScore * 100).toInt()
+                        (selectedMin * 100).roundToInt(),
+                        (selectedMax * 100).roundToInt()
                     ),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
@@ -350,11 +370,11 @@ private fun OverlayFilterCard(
             Spacer(modifier = Modifier.height(8.dp))
 
             RangeSlider(
-                value = minOverlayScore..maxOverlayScore,
+                value = selectedMin..selectedMax,
                 onValueChange = { range ->
                     onRangeChange(range.start, range.endInclusive)
                 },
-                valueRange = 0f..1f
+                valueRange = scoreRange
             )
 
             HorizontalDivider()

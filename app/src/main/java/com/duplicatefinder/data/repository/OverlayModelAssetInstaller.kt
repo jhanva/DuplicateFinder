@@ -3,9 +3,14 @@ package com.duplicatefinder.data.repository
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.io.InputStream
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
@@ -30,44 +35,71 @@ class OverlayModelAssetInstallerImpl @Inject constructor(
     @Named("overlayModelBundleDir") private val bundleDir: File
 ) : OverlayModelAssetInstaller {
 
+    private val mutex = Mutex()
+
     @Volatile
     private var verifiedVersion: String? = null
 
     override suspend fun installIfNeeded() = withContext(Dispatchers.IO) {
-        val assetManifest = runCatching {
-            context.assets.open("$ASSET_DIR/$MANIFEST_FILE_NAME").bufferedReader().use { it.readText() }
-        }.getOrNull() ?: return@withContext // no model bundled in this build
+        mutex.withLock { install() }
+    }
+
+    private fun install() {
+        val assetManifest = try {
+            openAsset(MANIFEST_FILE_NAME).bufferedReader().use { it.readText() }
+        } catch (_: FileNotFoundException) {
+            return // no model bundled in this build
+        }
 
         val assetVersion = runCatching { JSONObject(assetManifest).optString("bundleVersion") }
             .getOrNull()
             ?.takeIf { it.isNotBlank() }
-            ?: return@withContext
+            ?: return
 
-        if (assetVersion == verifiedVersion) return@withContext
+        if (assetVersion == verifiedVersion) return
 
-        val modelFiles = modelFileNames(assetManifest)
-        if (isInstalled(assetVersion, modelFiles)) {
-            verifiedVersion = assetVersion
-            return@withContext
-        }
-
-        bundleDir.mkdirs()
-        (listOf(MANIFEST_FILE_NAME) + modelFiles).forEach { name ->
-            context.assets.open("$ASSET_DIR/$name").use { input ->
-                File(bundleDir, name).outputStream().use { output -> input.copyTo(output) }
-            }
+        // The manifest goes last: its presence marks a finished installation.
+        val files = modelFileNames(assetManifest) + MANIFEST_FILE_NAME
+        if (!files.all(::matchesAsset)) {
+            bundleDir.mkdirs()
+            File(bundleDir, MANIFEST_FILE_NAME).delete()
+            files.forEach(::copyAsset)
         }
         verifiedVersion = assetVersion
     }
 
-    private fun isInstalled(assetVersion: String, modelFiles: List<String>): Boolean {
-        val manifest = File(bundleDir, MANIFEST_FILE_NAME)
-        if (!manifest.exists()) return false
-        val installedVersion = runCatching { JSONObject(manifest.readText()).optString("bundleVersion") }
-            .getOrNull()
-        if (installedVersion != assetVersion) return false
-        return modelFiles.all { name ->
-            File(bundleDir, name).let { it.exists() && it.length() > 0L }
+    private fun openAsset(name: String): InputStream = context.assets.open("$ASSET_DIR/$name")
+
+    /** Compares contents in fixed-size chunks to catch truncated copies. */
+    private fun matchesAsset(name: String): Boolean {
+        val installed = File(bundleDir, name)
+        if (!installed.isFile) return false
+        return openAsset(name).buffered().use { expected ->
+            installed.inputStream().buffered().use { actual ->
+                var expectedByte: Int
+                var actualByte: Int
+                do {
+                    expectedByte = expected.read()
+                    actualByte = actual.read()
+                } while (expectedByte == actualByte && expectedByte != -1)
+                expectedByte == actualByte
+            }
+        }
+    }
+
+    private fun copyAsset(name: String) {
+        val partial = File(bundleDir, "$name.part")
+        try {
+            openAsset(name).use { input ->
+                partial.outputStream().use { output -> input.copyTo(output) }
+            }
+            val target = File(bundleDir, name)
+            target.delete()
+            if (!partial.renameTo(target)) {
+                throw IOException("Unable to install overlay model file $name.")
+            }
+        } finally {
+            partial.delete()
         }
     }
 

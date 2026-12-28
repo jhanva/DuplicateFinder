@@ -10,6 +10,7 @@ import android.graphics.Color
 import com.duplicatefinder.domain.model.DetectionStage
 import com.duplicatefinder.domain.model.OverlayModelExecutionException
 import com.duplicatefinder.domain.model.OverlayRegion
+import com.duplicatefinder.domain.repository.OverlayDetectorOutputFormat
 import com.duplicatefinder.domain.repository.OverlayModelBundleInfo
 import com.duplicatefinder.domain.repository.OverlayTensorRange
 import java.io.File
@@ -55,6 +56,7 @@ class OverlayOnnxRuntime @Inject constructor(
                         )
                     val values = outputTensor.readFloatArray()
                     val shape = (outputTensor.info as TensorInfo).shape
+                    requireDecodableOutput(values, shape, bundleInfo.onnx.detector.outputFormat)
                     val squareRegions = OverlayOnnxPostProcessor.decodeDetectorOutput(
                         values = values,
                         shape = shape,
@@ -453,6 +455,22 @@ class OverlayOnnxRuntime @Inject constructor(
         val width: Int,
         val height: Int
     )
+}
+
+/** An unreadable heatmap must not be reported as an image without overlays. */
+internal fun requireDecodableOutput(
+    values: FloatArray,
+    shape: LongArray,
+    outputFormat: OverlayDetectorOutputFormat
+) {
+    if (outputFormat != OverlayDetectorOutputFormat.HEATMAP) return
+    val height = shape.getOrNull(shape.size - 2) ?: 0L
+    val width = shape.getOrNull(shape.size - 1) ?: 0L
+    if (height <= 0L || width <= 0L || values.size < height * width) {
+        throw OverlayModelExecutionException(
+            "Overlay model returned an unreadable detection output."
+        )
+    }
 }
 
 internal data class OverlayOnnxSessionCacheKey(
