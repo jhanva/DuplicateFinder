@@ -93,9 +93,10 @@ app/src/main/java/com/duplicatefinder/
    - Resize to 32x32
    - Convert to grayscale
    - Apply DCT (Discrete Cosine Transform)
-   - Generate 64-bit binary hash
+   - Generate a 63-bit binary hash (8x8 low frequencies without the DC term)
 5. **Compare** - Use Hamming distance to find similar images (>90% threshold)
-6. **Group** - Create duplicate groups sorted by potential space savings
+6. **Group** - Create duplicate groups sorted by potential space savings;
+   the oldest image of each group is its original and savings count the rest
 
 ### Quality Review Flow
 
