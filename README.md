@@ -20,7 +20,7 @@ Offline Android application to find duplicate and low-value images in the device
 
 | Component | Technology |
 |-----------|------------|
-| Language | Kotlin 1.9 |
+| Language | Kotlin 2.4 |
 | UI | Jetpack Compose + Material 3 |
 | Architecture | Clean Architecture + MVVM |
 | DI | Hilt |
@@ -154,8 +154,8 @@ Quality, resolution and watermark reviews show results while the scan is still r
 - **Gradle Wrapper**: Included (`gradlew`, `gradlew.bat`)
 - **Android SDK packages**:
   - `platform-tools`
-  - `platforms;android-34`
-  - `build-tools;34.0.0`
+  - `platforms;android-37.1`
+  - `build-tools;36.0.0`
 - **Optional**: Android Studio (recommended for emulator + debugging)
 
 ## Permissions
