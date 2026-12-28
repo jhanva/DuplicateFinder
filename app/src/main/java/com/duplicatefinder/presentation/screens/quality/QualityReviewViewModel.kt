@@ -10,7 +10,7 @@ import com.duplicatefinder.domain.repository.SettingsRepository
 import com.duplicatefinder.domain.usecase.MoveToTrashUseCase
 import com.duplicatefinder.domain.usecase.ScanQualityImagesUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,12 +30,14 @@ class QualityReviewViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(QualityReviewUiState())
     val uiState: StateFlow<QualityReviewUiState> = _uiState.asStateFlow()
 
-    private var scanJob: Job? = null
+    // Screen recreation calls startReview again; only an attempt that left nothing to lose can rerun.
+    private var canStartReview = true
 
     fun startReview() {
-        if (scanJob?.isActive == true) return
+        if (!canStartReview) return
+        canStartReview = false
 
-        scanJob = viewModelScope.launch {
+        viewModelScope.launch {
             try {
                 _uiState.update {
                     it.copy(
@@ -65,56 +67,31 @@ class QualityReviewViewModel @Inject constructor(
                             error = "Select at least one folder from Home before starting quality review."
                         )
                     }
+                    canStartReview = true
                     return@launch
                 }
 
                 scanQualityImagesUseCase(selectedFolders).collect { scanState ->
                     _uiState.update { current ->
                         val isComplete = scanState.progress.phase == ScanPhase.COMPLETE
-                        val hasItems = scanState.items.isNotEmpty()
+                        val next = current.copy(
+                            isScanning = !isComplete,
+                            scanProgress = scanState.progress
+                        )
+                        if (scanState.items.isEmpty()) return@update next
 
-                        if (hasItems) {
-                            val filteredItems = filterItemsByRange(
-                                items = scanState.items,
-                                minScore = current.reviewScoreMin,
-                                maxScore = current.reviewScoreMax
-                            )
-                            val currentItemId = current.currentItem?.image?.id
-                            val newIndex = if (currentItemId != null) {
-                                val idx = filteredItems.indexOfFirst { it.image.id == currentItemId }
-                                if (idx >= 0) idx else nextUndecidedIndex(
-                                    items = filteredItems,
-                                    start = 0,
-                                    kept = current.keptImageIds,
-                                    marked = current.markedForTrashIds,
-                                    moved = current.movedToTrashIds
-                                )
-                            } else {
-                                nextUndecidedIndex(
-                                    items = filteredItems,
-                                    start = 0,
-                                    kept = current.keptImageIds,
-                                    marked = current.markedForTrashIds,
-                                    moved = current.movedToTrashIds
-                                )
-                            }
-
-                            current.copy(
-                                isScanning = !isComplete,
-                                scanProgress = scanState.progress,
-                                qualityItems = scanState.items,
-                                currentIndex = newIndex,
-                                error = null
-                            )
-                        } else {
-                            current.copy(
-                                isScanning = !isComplete,
-                                scanProgress = scanState.progress
-                            )
-                        }
+                        val updated = next.copy(qualityItems = scanState.items, error = null)
+                        updated.copy(
+                            currentIndex = updated.indexKeeping(current.currentItem?.image?.id)
+                        )
                     }
                 }
+            } catch (e: CancellationException) {
+                canStartReview = _uiState.value.qualityItems.isEmpty()
+                _uiState.update { it.copy(isScanning = false) }
+                throw e
             } catch (e: Exception) {
+                canStartReview = _uiState.value.qualityItems.isEmpty()
                 _uiState.update {
                     it.copy(
                         isScanning = false,
@@ -131,17 +108,8 @@ class QualityReviewViewModel @Inject constructor(
         val current = state.currentItem ?: return
 
         _uiState.update {
-            val kept = it.keptImageIds + current.image.id
-            it.copy(
-                keptImageIds = kept,
-                currentIndex = nextUndecidedIndex(
-                    items = it.filteredQualityItems,
-                    start = (it.currentIndex + 1).coerceAtLeast(0),
-                    kept = kept,
-                    marked = it.markedForTrashIds,
-                    moved = it.movedToTrashIds
-                )
-            )
+            val decided = it.copy(keptImageIds = it.keptImageIds + current.image.id)
+            decided.copy(currentIndex = decided.firstPendingIndex)
         }
     }
 
@@ -151,17 +119,8 @@ class QualityReviewViewModel @Inject constructor(
         val current = state.currentItem ?: return
 
         _uiState.update {
-            val marked = it.markedForTrashIds + current.image.id
-            it.copy(
-                markedForTrashIds = marked,
-                currentIndex = nextUndecidedIndex(
-                    items = it.filteredQualityItems,
-                    start = (it.currentIndex + 1).coerceAtLeast(0),
-                    kept = it.keptImageIds,
-                    marked = marked,
-                    moved = it.movedToTrashIds
-                )
-            )
+            val decided = it.copy(markedForTrashIds = it.markedForTrashIds + current.image.id)
+            decided.copy(currentIndex = decided.firstPendingIndex)
         }
     }
 
@@ -177,23 +136,8 @@ class QualityReviewViewModel @Inject constructor(
             )
             val rangeMin = minOf(normalizedMin, normalizedMax)
             val rangeMax = maxOf(normalizedMin, normalizedMax)
-            val filteredItems = filterItemsByRange(
-                items = state.qualityItems,
-                minScore = rangeMin,
-                maxScore = rangeMax
-            )
-            val currentId = state.currentItem?.image?.id
-            state.copy(
-                reviewScoreMin = rangeMin,
-                reviewScoreMax = rangeMax,
-                currentIndex = resolveCurrentIndexAfterRangeChange(
-                    items = filteredItems,
-                    currentId = currentId,
-                    kept = state.keptImageIds,
-                    marked = state.markedForTrashIds,
-                    moved = state.movedToTrashIds
-                )
-            )
+            val updated = state.copy(reviewScoreMin = rangeMin, reviewScoreMax = rangeMax)
+            updated.copy(currentIndex = updated.firstPendingIndex)
         }
     }
 
@@ -269,6 +213,10 @@ class QualityReviewViewModel @Inject constructor(
             }
 
             result.onFailure { error ->
+                if (error is CancellationException) {
+                    _uiState.update { it.copy(isApplyingBatch = false, pendingBatchIds = emptySet()) }
+                    throw error
+                }
                 val moved = resolveMovedIds(ids)
                 if (error is UserConfirmationRequiredException) {
                     val pendingIds = ids - moved
@@ -310,94 +258,7 @@ class QualityReviewViewModel @Inject constructor(
         if (moved.isEmpty()) return this
         val marked = markedForTrashIds - moved
         val movedSet = movedToTrashIds + moved
-        return copy(
-            markedForTrashIds = marked,
-            movedToTrashIds = movedSet,
-            currentIndex = nextUndecidedIndex(
-                items = filteredQualityItems,
-                start = if (currentItem == null) filteredQualityItems.size else currentIndex,
-                kept = keptImageIds,
-                marked = marked,
-                moved = movedSet
-            )
-        )
+        val updated = copy(markedForTrashIds = marked, movedToTrashIds = movedSet)
+        return updated.copy(currentIndex = updated.indexKeeping(currentItem?.image?.id))
     }
-
-    private fun nextUndecidedIndex(
-        items: List<ImageQualityItem>,
-        start: Int,
-        kept: Set<Long>,
-        marked: Set<Long>,
-        moved: Set<Long>
-    ): Int {
-        for (index in start until items.size) {
-            val id = items[index].image.id
-            if (id !in kept && id !in marked && id !in moved) {
-                return index
-            }
-        }
-        return -1
-    }
-
-    private fun filterItemsByRange(
-        items: List<ImageQualityItem>,
-        minScore: Int,
-        maxScore: Int
-    ): List<ImageQualityItem> {
-        val min = minScore.toFloat()
-        val max = maxScore.toFloat()
-        return items.filter { it.qualityScore in min..max }
-    }
-
-    override fun onCleared() {
-        super.onCleared()
-        scanJob?.cancel()
-    }
-}
-
-internal fun resolveCurrentIndexAfterRangeChange(
-    items: List<ImageQualityItem>,
-    currentId: Long?,
-    kept: Set<Long>,
-    marked: Set<Long>,
-    moved: Set<Long>
-): Int {
-    val firstUndecided = nextUndecidedIndexForRangeChange(
-        items = items,
-        start = 0,
-        kept = kept,
-        marked = marked,
-        moved = moved
-    )
-
-    if (currentId == null || currentId in kept || currentId in marked || currentId in moved) {
-        return firstUndecided
-    }
-
-    val currentIndex = items.indexOfFirst { it.image.id == currentId }
-    if (currentIndex < 0) {
-        return firstUndecided
-    }
-
-    return if (firstUndecided in 0 until currentIndex) {
-        firstUndecided
-    } else {
-        currentIndex
-    }
-}
-
-private fun nextUndecidedIndexForRangeChange(
-    items: List<ImageQualityItem>,
-    start: Int,
-    kept: Set<Long>,
-    marked: Set<Long>,
-    moved: Set<Long>
-): Int {
-    for (index in start until items.size) {
-        val id = items[index].image.id
-        if (id !in kept && id !in marked && id !in moved) {
-            return index
-        }
-    }
-    return -1
 }

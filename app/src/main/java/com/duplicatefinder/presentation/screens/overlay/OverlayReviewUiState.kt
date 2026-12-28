@@ -3,6 +3,8 @@ package com.duplicatefinder.presentation.screens.overlay
 import android.content.IntentSender
 import com.duplicatefinder.domain.model.OverlayReviewItem
 import com.duplicatefinder.domain.model.ScanProgress
+import com.duplicatefinder.presentation.screens.review.FilteredQueue
+import com.duplicatefinder.presentation.screens.review.indexOfCurrentOrFirstPending
 
 data class OverlayReviewUiState(
     val isScanning: Boolean = false,
@@ -24,14 +26,28 @@ data class OverlayReviewUiState(
     val canOpenInSamsungGallery: Boolean = false,
     val samsungGalleryHelperText: String? = null,
     val requiresFolderSelection: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    private val filteredQueue: FilteredQueue<OverlayReviewItem> = FilteredQueue()
 ) {
     val filteredOverlayItems: List<OverlayReviewItem> =
-        overlayItems
-            .filter { item ->
-                item.rankScore in minOverlayScore..maxOverlayScore
-            }
-            .sortedByDescending { it.rankScore }
+        filteredQueue.get(overlayItems, minOverlayScore to maxOverlayScore) { all ->
+            all.filter { it.rankScore in minOverlayScore..maxOverlayScore }
+                .sortedByDescending { it.rankScore }
+        }
+
+    private fun isPending(item: OverlayReviewItem): Boolean {
+        val id = item.image.id
+        return id !in keptImageIds &&
+            id !in markedForTrashIds &&
+            id !in movedToTrashIds &&
+            id !in editedInGalleryIds
+    }
+
+    val firstPendingIndex: Int
+        get() = filteredOverlayItems.indexOfFirst(::isPending)
+
+    fun indexKeeping(imageId: Long?): Int =
+        filteredOverlayItems.indexOfCurrentOrFirstPending({ it.image.id == imageId }, ::isPending)
 
     val totalCount: Int
         get() = filteredOverlayItems.size

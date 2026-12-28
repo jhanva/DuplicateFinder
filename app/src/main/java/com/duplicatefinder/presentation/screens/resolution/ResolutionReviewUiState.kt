@@ -3,6 +3,8 @@ package com.duplicatefinder.presentation.screens.resolution
 import android.content.IntentSender
 import com.duplicatefinder.domain.model.ResolutionReviewItem
 import com.duplicatefinder.domain.model.ScanProgress
+import com.duplicatefinder.presentation.screens.review.FilteredQueue
+import com.duplicatefinder.presentation.screens.review.indexOfCurrentOrFirstPending
 
 data class ResolutionReviewUiState(
     val isScanning: Boolean = false,
@@ -19,7 +21,8 @@ data class ResolutionReviewUiState(
     val pendingBatchIds: Set<Long> = emptySet(),
     val pendingDeleteIntentSender: IntentSender? = null,
     val requiresFolderSelection: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    private val filteredQueue: FilteredQueue<ResolutionReviewItem> = FilteredQueue()
 ) {
     val sliderMegapixelMax: Float
         get() = maxOf(
@@ -28,9 +31,22 @@ data class ResolutionReviewUiState(
         )
 
     val filteredResolutionItems: List<ResolutionReviewItem> =
-        resolutionItems.filter { item ->
-            item.megapixels in reviewMegapixelMin..reviewMegapixelMax
+        filteredQueue.get(resolutionItems, reviewMegapixelMin to reviewMegapixelMax) { all ->
+            all.filter { it.megapixels in reviewMegapixelMin..reviewMegapixelMax }
         }
+
+    private fun isPending(item: ResolutionReviewItem): Boolean {
+        val id = item.image.id
+        return id !in keptImageIds &&
+            id !in markedForTrashIds &&
+            id !in movedToTrashIds
+    }
+
+    val firstPendingIndex: Int
+        get() = filteredResolutionItems.indexOfFirst(::isPending)
+
+    fun indexKeeping(imageId: Long?): Int =
+        filteredResolutionItems.indexOfCurrentOrFirstPending({ it.image.id == imageId }, ::isPending)
 
     val totalCount: Int
         get() = filteredResolutionItems.size

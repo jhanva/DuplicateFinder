@@ -12,7 +12,7 @@ import com.duplicatefinder.domain.usecase.ScanOverlayCandidatesUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import javax.inject.Named
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,12 +37,14 @@ class OverlayReviewViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(OverlayReviewUiState())
     val uiState: StateFlow<OverlayReviewUiState> = _uiState.asStateFlow()
 
-    private var scanJob: Job? = null
+    // Screen recreation calls startReview again; only an attempt that left nothing to lose can rerun.
+    private var canStartReview = true
 
     fun startReview() {
-        if (scanJob?.isActive == true) return
+        if (!canStartReview) return
+        canStartReview = false
 
-        scanJob = viewModelScope.launch {
+        viewModelScope.launch {
             try {
                 _uiState.update {
                     it.copy(
@@ -78,63 +80,35 @@ class OverlayReviewViewModel @Inject constructor(
                             error = "Select at least one folder from Home before starting watermark review."
                         )
                     }
+                    canStartReview = true
                     return@launch
                 }
 
                 scanOverlayCandidatesUseCase(selectedFolders).collect { scanState ->
                     _uiState.update { current ->
                         val isComplete = scanState.progress.phase == ScanPhase.COMPLETE
-                        val hasItems = scanState.items.isNotEmpty()
-                        val nextState = if (hasItems) {
-                            val filteredItems = filterItemsByRange(
-                                items = scanState.items,
-                                minScore = current.minOverlayScore,
-                                maxScore = current.maxOverlayScore
-                            )
-                            val currentItemId = current.currentItem?.image?.id
-                            val newIndex = if (currentItemId != null) {
-                                val idx = filteredItems.indexOfFirst { it.image.id == currentItemId }
-                                if (idx >= 0) {
-                                    idx
-                                } else {
-                                    nextUndecidedIndex(
-                                        items = filteredItems,
-                                        start = 0,
-                                        kept = current.keptImageIds,
-                                        marked = current.markedForTrashIds,
-                                        moved = current.movedToTrashIds,
-                                        edited = current.editedInGalleryIds
-                                    )
-                                }
-                            } else {
-                                nextUndecidedIndex(
-                                    items = filteredItems,
-                                    start = 0,
-                                    kept = current.keptImageIds,
-                                    marked = current.markedForTrashIds,
-                                    moved = current.movedToTrashIds,
-                                    edited = current.editedInGalleryIds
-                                )
-                            }
-
-                            current.copy(
-                                isScanning = !isComplete,
-                                scanProgress = scanState.progress,
-                                overlayItems = scanState.items,
-                                currentIndex = newIndex,
-                                error = null
-                            )
-                        } else {
-                            current.copy(
-                                isScanning = !isComplete,
-                                scanProgress = scanState.progress
-                            )
+                        val next = current.copy(
+                            isScanning = !isComplete,
+                            scanProgress = scanState.progress
+                        )
+                        if (scanState.items.isEmpty()) {
+                            return@update withSamsungGalleryAvailability(next)
                         }
 
-                        withSamsungGalleryAvailability(nextState)
+                        val updated = next.copy(overlayItems = scanState.items, error = null)
+                        withSamsungGalleryAvailability(
+                            updated.copy(
+                                currentIndex = updated.indexKeeping(current.currentItem?.image?.id)
+                            )
+                        )
                     }
                 }
+            } catch (e: CancellationException) {
+                canStartReview = _uiState.value.overlayItems.isEmpty()
+                _uiState.update { it.copy(isScanning = false) }
+                throw e
             } catch (e: Exception) {
+                canStartReview = _uiState.value.overlayItems.isEmpty()
                 _uiState.update {
                     it.copy(
                         isScanning = false,
@@ -151,19 +125,9 @@ class OverlayReviewViewModel @Inject constructor(
         val current = state.currentItem ?: return
 
         _uiState.update {
-            val kept = it.keptImageIds + current.image.id
+            val decided = it.copy(keptImageIds = it.keptImageIds + current.image.id)
             withSamsungGalleryAvailability(
-                it.copy(
-                    keptImageIds = kept,
-                    currentIndex = nextUndecidedIndex(
-                        items = it.filteredOverlayItems,
-                        start = (it.currentIndex + 1).coerceAtLeast(0),
-                        kept = kept,
-                        marked = it.markedForTrashIds,
-                        moved = it.movedToTrashIds,
-                        edited = it.editedInGalleryIds
-                    )
-                )
+                decided.copy(currentIndex = decided.firstPendingIndex)
             )
         }
     }
@@ -174,19 +138,9 @@ class OverlayReviewViewModel @Inject constructor(
         val current = state.currentItem ?: return
 
         _uiState.update {
-            val marked = it.markedForTrashIds + current.image.id
+            val decided = it.copy(markedForTrashIds = it.markedForTrashIds + current.image.id)
             withSamsungGalleryAvailability(
-                it.copy(
-                    markedForTrashIds = marked,
-                    currentIndex = nextUndecidedIndex(
-                        items = it.filteredOverlayItems,
-                        start = (it.currentIndex + 1).coerceAtLeast(0),
-                        kept = it.keptImageIds,
-                        marked = marked,
-                        moved = it.movedToTrashIds,
-                        edited = it.editedInGalleryIds
-                    )
-                )
+                decided.copy(currentIndex = decided.firstPendingIndex)
             )
         }
     }
@@ -259,27 +213,15 @@ class OverlayReviewViewModel @Inject constructor(
 
                     if (metadataChanged) {
                         val edited = current.editedInGalleryIds + latestImage.id
-                        val filteredItems = filterItemsByRange(
-                            items = updatedItems,
-                            minScore = current.minOverlayScore,
-                            maxScore = current.maxOverlayScore
+                        val updated = current.copy(
+                            overlayItems = updatedItems,
+                            editedInGalleryIds = edited,
+                            externalEditSession = null,
+                            pendingExternalEditRequest = null,
+                            error = null
                         )
                         withSamsungGalleryAvailability(
-                            current.copy(
-                                overlayItems = updatedItems,
-                                editedInGalleryIds = edited,
-                                externalEditSession = null,
-                                pendingExternalEditRequest = null,
-                                currentIndex = resolveCurrentIndexAfterRangeChange(
-                                    items = filteredItems,
-                                    currentId = current.currentItem?.image?.id,
-                                    kept = current.keptImageIds,
-                                    marked = current.markedForTrashIds,
-                                    moved = current.movedToTrashIds,
-                                    edited = edited
-                                ),
-                                error = null
-                            )
+                            updated.copy(currentIndex = updated.firstPendingIndex)
                         )
                     } else {
                         withSamsungGalleryAvailability(
@@ -308,25 +250,9 @@ class OverlayReviewViewModel @Inject constructor(
             )
             val rangeMin = minOf(normalizedMin, normalizedMax)
             val rangeMax = maxOf(normalizedMin, normalizedMax)
-            val filteredItems = filterItemsByRange(
-                items = state.overlayItems,
-                minScore = rangeMin,
-                maxScore = rangeMax
-            )
-            val currentId = state.currentItem?.image?.id
+            val updated = state.copy(minOverlayScore = rangeMin, maxOverlayScore = rangeMax)
             withSamsungGalleryAvailability(
-                state.copy(
-                    minOverlayScore = rangeMin,
-                    maxOverlayScore = rangeMax,
-                    currentIndex = resolveCurrentIndexAfterRangeChange(
-                        items = filteredItems,
-                        currentId = currentId,
-                        kept = state.keptImageIds,
-                        marked = state.markedForTrashIds,
-                        moved = state.movedToTrashIds,
-                        edited = state.editedInGalleryIds
-                    )
-                )
+                updated.copy(currentIndex = updated.firstPendingIndex)
             )
         }
     }
@@ -404,6 +330,10 @@ class OverlayReviewViewModel @Inject constructor(
             }
 
             result.onFailure { error ->
+                if (error is CancellationException) {
+                    _uiState.update { it.copy(isApplyingBatch = false, pendingBatchIds = emptySet()) }
+                    throw error
+                }
                 val moved = resolveMovedIds(ids)
                 if (error is UserConfirmationRequiredException) {
                     val pendingIds = ids - moved
@@ -445,18 +375,8 @@ class OverlayReviewViewModel @Inject constructor(
         if (moved.isEmpty()) return this
         val marked = markedForTrashIds - moved
         val movedSet = movedToTrashIds + moved
-        return copy(
-            markedForTrashIds = marked,
-            movedToTrashIds = movedSet,
-            currentIndex = nextUndecidedIndex(
-                items = filteredOverlayItems,
-                start = if (currentItem == null) filteredOverlayItems.size else currentIndex,
-                kept = keptImageIds,
-                marked = marked,
-                moved = movedSet,
-                edited = editedInGalleryIds
-            )
-        )
+        val updated = copy(markedForTrashIds = marked, movedToTrashIds = movedSet)
+        return updated.copy(currentIndex = updated.indexKeeping(currentItem?.image?.id))
     }
 
     private fun withSamsungGalleryAvailability(state: OverlayReviewUiState): OverlayReviewUiState {
@@ -492,101 +412,6 @@ class OverlayReviewViewModel @Inject constructor(
         return latestImage.size != session.originalSize ||
             latestImage.dateModified != session.originalDateModified
     }
-
-    private fun nextUndecidedIndex(
-        items: List<OverlayReviewItem>,
-        start: Int,
-        kept: Set<Long>,
-        marked: Set<Long>,
-        moved: Set<Long>,
-        edited: Set<Long>
-    ): Int {
-        for (index in start until items.size) {
-            val id = items[index].image.id
-            if (id !in kept &&
-                id !in marked &&
-                id !in moved &&
-                id !in edited
-            ) {
-                return index
-            }
-        }
-        return -1
-    }
-
-    private fun filterItemsByRange(
-        items: List<OverlayReviewItem>,
-        minScore: Float,
-        maxScore: Float
-    ): List<OverlayReviewItem> {
-        return items
-            .filter { it.rankScore in minScore..maxScore }
-            .sortedByDescending { it.rankScore }
-    }
-
-    override fun onCleared() {
-        scanJob?.cancel()
-        super.onCleared()
-    }
-}
-
-internal fun resolveCurrentIndexAfterRangeChange(
-    items: List<OverlayReviewItem>,
-    currentId: Long?,
-    kept: Set<Long>,
-    marked: Set<Long>,
-    moved: Set<Long>,
-    edited: Set<Long>
-): Int {
-    val firstUndecided = nextUndecidedIndexForRangeChange(
-        items = items,
-        start = 0,
-        kept = kept,
-        marked = marked,
-        moved = moved,
-        edited = edited
-    )
-
-    if (currentId == null ||
-        currentId in kept ||
-        currentId in marked ||
-        currentId in moved ||
-        currentId in edited
-    ) {
-        return firstUndecided
-    }
-
-    val currentIndex = items.indexOfFirst { it.image.id == currentId }
-    if (currentIndex < 0) {
-        return firstUndecided
-    }
-
-    return if (firstUndecided in 0 until currentIndex) {
-        firstUndecided
-    } else {
-        currentIndex
-    }
-}
-
-private fun nextUndecidedIndexForRangeChange(
-    items: List<OverlayReviewItem>,
-    start: Int,
-    kept: Set<Long>,
-    marked: Set<Long>,
-    moved: Set<Long>,
-    edited: Set<Long>
-): Int {
-    for (index in start until items.size) {
-        val id = items[index].image.id
-        if (id !in kept &&
-            id !in marked &&
-            id !in moved &&
-            id !in edited
-        ) {
-            return index
-        }
-    }
-    return -1
 }
 
 private fun List<OverlayReviewItem>.replaceImage(latestImage: com.duplicatefinder.domain.model.ImageItem): List<OverlayReviewItem> {

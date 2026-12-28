@@ -15,13 +15,10 @@ class QualityReviewViewModelLogicTest {
 
         val expandedItems = listOf(low, mid, high)
 
-        val resolvedIndex = resolveCurrentIndexAfterRangeChange(
-            items = expandedItems,
-            currentId = high.image.id,
-            kept = emptySet(),
-            marked = emptySet(),
-            moved = emptySet()
-        )
+        val resolvedIndex = QualityReviewUiState(
+            qualityItems = expandedItems,
+            keptImageIds = emptySet()
+        ).firstPendingIndex
 
         assertEquals(0, resolvedIndex)
         assertEquals(low.image.id, expandedItems[resolvedIndex].image.id)
@@ -32,13 +29,10 @@ class QualityReviewViewModelLogicTest {
         val low = qualityItem(id = 1, score = 12f)
         val high = qualityItem(id = 2, score = 45f)
 
-        val resolvedIndex = resolveCurrentIndexAfterRangeChange(
-            items = listOf(low, high),
-            currentId = high.image.id,
-            kept = setOf(low.image.id),
-            marked = emptySet(),
-            moved = emptySet()
-        )
+        val resolvedIndex = QualityReviewUiState(
+            qualityItems = listOf(low, high),
+            keptImageIds = setOf(low.image.id)
+        ).firstPendingIndex
 
         assertEquals(1, resolvedIndex)
     }
