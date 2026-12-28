@@ -57,10 +57,13 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.duplicatefinder.R
 import com.duplicatefinder.domain.model.OverlayReviewItem
+import com.duplicatefinder.domain.model.ScanPhase
+import com.duplicatefinder.domain.usecase.ScanOverlayCandidatesUseCase
 import com.duplicatefinder.presentation.components.ReviewEmptyState
 import com.duplicatefinder.presentation.components.ReviewNoFilterMatchesContent
 import com.duplicatefinder.presentation.components.ScanProgressIndicator
 import com.duplicatefinder.util.extension.formatFileSize
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -190,6 +193,14 @@ fun OverlayReviewScreen(
                     )
                 }
 
+                uiState.hasScanFailed -> {
+                    ReviewEmptyState(
+                        title = stringResource(R.string.overlay_scan_failed_title),
+                        subtitle = stringResource(R.string.overlay_scan_failed_subtitle),
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
+
                 uiState.hasNoResults -> {
                     ReviewEmptyState(
                         title = stringResource(R.string.overlay_no_results_title),
@@ -215,6 +226,15 @@ fun OverlayReviewScreen(
     }
 }
 
+// A scan that stopped before completing must not read as finished. Derived from
+// the phase because the error message is cleared once the snackbar shows it.
+internal val OverlayReviewUiState.isScanIncomplete: Boolean
+    get() = !isScanning && !requiresFolderSelection &&
+        scanProgress.phase in setOf(ScanPhase.LOADING, ScanPhase.ANALYZING, ScanPhase.ERROR)
+
+private val OverlayReviewUiState.hasScanFailed: Boolean
+    get() = isScanIncomplete && overlayItems.isEmpty()
+
 @Composable
 private fun LoadedOverlayReviewState(
     state: OverlayReviewUiState,
@@ -227,6 +247,15 @@ private fun LoadedOverlayReviewState(
     onBack: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
+        if (state.isScanIncomplete) {
+            Text(
+                text = stringResource(R.string.overlay_scan_incomplete_message),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
         OverlayFilterCard(
             minOverlayScore = state.minOverlayScore,
             maxOverlayScore = state.maxOverlayScore,
@@ -269,7 +298,8 @@ private fun LoadedOverlayReviewState(
                         pendingBatchCount = state.pendingBatchCount,
                         onApplyBatch = onApplyBatch,
                         onOpenTrash = onOpenTrash,
-                        onBack = onBack
+                        onBack = onBack,
+                        isScanIncomplete = state.isScanIncomplete
                     )
                 }
 
@@ -303,6 +333,10 @@ private fun OverlayFilterCard(
     totalCount: Int,
     onRangeChange: (Float, Float) -> Unit
 ) {
+    val scoreRange = ScanOverlayCandidatesUseCase.MIN_REVIEW_SCORE..1f
+    val selectedMin = minOverlayScore.coerceIn(scoreRange)
+    val selectedMax = maxOverlayScore.coerceIn(scoreRange)
+
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant
@@ -325,8 +359,8 @@ private fun OverlayFilterCard(
                     Text(
                         text = stringResource(
                             R.string.overlay_filter_description,
-                            (minOverlayScore * 100).toInt(),
-                            (maxOverlayScore * 100).toInt()
+                            (selectedMin * 100).roundToInt(),
+                            (selectedMax * 100).roundToInt()
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -338,8 +372,8 @@ private fun OverlayFilterCard(
                 Text(
                     text = stringResource(
                         R.string.overlay_filter_range_value,
-                        (minOverlayScore * 100).toInt(),
-                        (maxOverlayScore * 100).toInt()
+                        (selectedMin * 100).roundToInt(),
+                        (selectedMax * 100).roundToInt()
                     ),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
@@ -350,11 +384,11 @@ private fun OverlayFilterCard(
             Spacer(modifier = Modifier.height(8.dp))
 
             RangeSlider(
-                value = minOverlayScore..maxOverlayScore,
+                value = selectedMin..selectedMax,
                 onValueChange = { range ->
                     onRangeChange(range.start, range.endInclusive)
                 },
-                valueRange = 0f..1f
+                valueRange = scoreRange
             )
 
             HorizontalDivider()
@@ -552,7 +586,8 @@ private fun OverlayReviewSummaryContent(
     pendingBatchCount: Int,
     onApplyBatch: () -> Unit,
     onOpenTrash: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    isScanIncomplete: Boolean
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -560,7 +595,13 @@ private fun OverlayReviewSummaryContent(
         verticalArrangement = Arrangement.Center
     ) {
         Text(
-            text = stringResource(R.string.overlay_review_complete_title),
+            text = stringResource(
+                if (isScanIncomplete) {
+                    R.string.overlay_review_partial_title
+                } else {
+                    R.string.overlay_review_complete_title
+                }
+            ),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )

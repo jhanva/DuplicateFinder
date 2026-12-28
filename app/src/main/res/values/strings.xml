@@ -115,6 +115,10 @@
     <string name="overlay_summary_pending">Pending in batch: %1$d</string>
     <string name="overlay_no_results_title">No watermark candidates found</string>
     <string name="overlay_no_results_subtitle">No images in the selected folders crossed the current overlay threshold.</string>
+    <string name="overlay_scan_failed_title">Watermark analysis failed</string>
+    <string name="overlay_scan_failed_subtitle">The scan did not finish. Go back and try again.</string>
+    <string name="overlay_scan_incomplete_message">Analysis incomplete: the scan stopped early. Only partial results are shown.</string>
+    <string name="overlay_review_partial_title">Partial results reviewed</string>
     <string name="overlay_select_folders_message">Choose at least one folder in Home and try again.</string>
 
     <!-- Resolution Review -->
