@@ -226,10 +226,14 @@ fun OverlayReviewScreen(
     }
 }
 
-// A scan that stopped before completing must not read as "no watermarks".
-private val OverlayReviewUiState.hasScanFailed: Boolean
-    get() = !isScanning && !requiresFolderSelection && overlayItems.isEmpty() &&
+// A scan that stopped before completing must not read as finished. Derived from
+// the phase because the error message is cleared once the snackbar shows it.
+internal val OverlayReviewUiState.isScanIncomplete: Boolean
+    get() = !isScanning && !requiresFolderSelection &&
         scanProgress.phase in setOf(ScanPhase.LOADING, ScanPhase.ANALYZING, ScanPhase.ERROR)
+
+private val OverlayReviewUiState.hasScanFailed: Boolean
+    get() = isScanIncomplete && overlayItems.isEmpty()
 
 @Composable
 private fun LoadedOverlayReviewState(
@@ -243,6 +247,15 @@ private fun LoadedOverlayReviewState(
     onBack: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
+        if (state.isScanIncomplete) {
+            Text(
+                text = stringResource(R.string.overlay_scan_incomplete_message),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
         OverlayFilterCard(
             minOverlayScore = state.minOverlayScore,
             maxOverlayScore = state.maxOverlayScore,
@@ -285,7 +298,8 @@ private fun LoadedOverlayReviewState(
                         pendingBatchCount = state.pendingBatchCount,
                         onApplyBatch = onApplyBatch,
                         onOpenTrash = onOpenTrash,
-                        onBack = onBack
+                        onBack = onBack,
+                        isScanIncomplete = state.isScanIncomplete
                     )
                 }
 
@@ -572,7 +586,8 @@ private fun OverlayReviewSummaryContent(
     pendingBatchCount: Int,
     onApplyBatch: () -> Unit,
     onOpenTrash: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    isScanIncomplete: Boolean
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -580,7 +595,13 @@ private fun OverlayReviewSummaryContent(
         verticalArrangement = Arrangement.Center
     ) {
         Text(
-            text = stringResource(R.string.overlay_review_complete_title),
+            text = stringResource(
+                if (isScanIncomplete) {
+                    R.string.overlay_review_partial_title
+                } else {
+                    R.string.overlay_review_complete_title
+                }
+            ),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )

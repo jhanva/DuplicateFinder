@@ -122,8 +122,10 @@ app/src/main/java/com/duplicatefinder/
 - The bundled model is installed atomically and verified against the APK copy,
   so interrupted installations are repaired
 - Without a bundle installed, a built-in heuristic analysis is used
-- Model execution errors stop the scan and are reported; images that cannot be
-  decoded are skipped and retried on the next scan
+- Model execution and out-of-memory errors stop the scan and are reported;
+  images that cannot be decoded are skipped and retried on the next scan
+- If a scan stops early, partial results stay reviewable and are marked as
+  incomplete
 - Only candidates scoring 60/100 or higher are listed, to bound memory use; the
   review score filter covers 60-100
 - Inference runs in parallel across CPU cores (tuned for S23 Ultra-class
