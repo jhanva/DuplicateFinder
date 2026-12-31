@@ -150,6 +150,7 @@
     <string name="duplicates_potential_savings">Potential savings: %1$s</string>
     <string name="duplicates_scan_prompt">Scan your gallery to find duplicate images</string>
     <string name="duplicates_refresh">Refresh</string>
+    <string name="duplicates_more_actions">More actions</string>
     <plurals name="duplicates_selected">
         <item quantity="one">%1$d selected</item>
         <item quantity="other">%1$d selected</item>

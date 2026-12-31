@@ -3,6 +3,7 @@ package com.duplicatefinder.presentation.components
 import com.duplicatefinder.domain.model.MatchType
 import com.duplicatefinder.domain.model.QualityHint
 import com.duplicatefinder.domain.testImage
+import com.duplicatefinder.util.extension.formatDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -47,6 +48,40 @@ class DuplicateCardPresentationTest {
         val labels = folderLabels(listOf(image(1, "/storage/emulated/0/Download/a.jpg", "")))
 
         assertEquals("Download", labels[1L])
+    }
+
+    @Test
+    fun foldersDifferingOnlyInCaseShowTheWholeParent() {
+        val labels = folderLabels(
+            listOf(
+                image(1, "/storage/emulated/0/DCIM/Camera/a.jpg"),
+                image(2, "/storage/emulated/0/DCIM/camera/a.jpg", "camera")
+            )
+        )
+
+        assertEquals("Camera (Internal storage/DCIM)", labels[1L])
+        assertEquals("camera (Internal storage/DCIM)", labels[2L])
+    }
+
+    // Comparing every image with every other one would exceed the timeout.
+    @Test(timeout = 10_000)
+    fun massiveGroupsAreLabelledWithoutQuadraticWork() {
+        val directories = 5_000
+        val images = (0 until 100_000).map {
+            image(it.toLong(), "/storage/emulated/0/apps/app${it % directories}/Camera/$it.jpg")
+        }
+
+        val labels = folderLabels(images)
+
+        assertEquals(images.size, labels.size)
+        assertEquals("Camera (app0)", labels[0L])
+        assertEquals("Camera (app4999)", labels[99_999L])
+    }
+
+    @Test
+    fun previewDateReadsMediaStoreSeconds() {
+        // 2020-06-15T12:00:00Z, as stored in DATE_MODIFIED.
+        assertEquals("2020-06-15", 1_592_222_400L.formatDate("yyyy-MM-dd"))
     }
 
     @Test

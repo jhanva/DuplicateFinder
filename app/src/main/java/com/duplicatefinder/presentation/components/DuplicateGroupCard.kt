@@ -3,7 +3,6 @@ package com.duplicatefinder.presentation.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -68,6 +67,7 @@ import com.duplicatefinder.presentation.theme.OnHigherQualityContainer
 import com.duplicatefinder.presentation.theme.OnHigherQualityContainerDark
 import com.duplicatefinder.util.extension.formatFileSize
 
+@Suppress("UNUSED_PARAMETER") // onGroupClick has no action yet; kept for callers.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DuplicateGroupCard(
@@ -83,9 +83,7 @@ fun DuplicateGroupCard(
     val originalId = remember(group.images) { group.originalImage?.id }
 
     Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable { onGroupClick() },
+        modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant
         )

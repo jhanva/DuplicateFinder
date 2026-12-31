@@ -24,24 +24,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -106,42 +100,15 @@ fun DuplicatesScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.duplicates_title)) },
-                actions = {
-                    if (uiState.hasSelection) {
-                        IconButton(onClick = { viewModel.deselectAll() }) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = stringResource(R.string.duplicates_deselect_all)
-                            )
-                        }
-                    }
-
-                    IconButton(onClick = { viewModel.selectAllDuplicates() }) {
-                        Icon(
-                            imageVector = Icons.Default.SelectAll,
-                            contentDescription = stringResource(R.string.duplicates_select_all)
-                        )
-                    }
-
-                    IconButton(onClick = {
-                        viewModel.showFilterSheet()
-                        scope.launch { sheetState.show() }
-                    }) {
-                        Icon(
-                            imageVector = Icons.Default.FilterList,
-                            contentDescription = stringResource(R.string.filter_title)
-                        )
-                    }
-
-                    IconButton(onClick = { viewModel.refresh() }) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.duplicates_refresh)
-                        )
-                    }
-                }
+            DuplicatesTopBar(
+                hasSelection = uiState.hasSelection,
+                onDeselectAll = { viewModel.deselectAll() },
+                onSelectAll = { viewModel.selectAllDuplicates() },
+                onFilter = {
+                    viewModel.showFilterSheet()
+                    scope.launch { sheetState.show() }
+                },
+                onRefresh = { viewModel.refresh() }
             )
         },
         bottomBar = {
@@ -275,11 +242,7 @@ fun DuplicatesScreen(
                                     onImageClick = { imageId ->
                                         viewModel.toggleImageSelection(imageId)
                                     },
-                                    onGroupClick = {
-                                        // Could navigate to detail view
-                                    },
-                                    // The coordinator supplies real hints at integration.
-                                    qualityHints = emptyMap()
+                                    onGroupClick = {}
                                 )
                             }
                         }
