@@ -6,10 +6,12 @@ Offline Android application to find duplicate and low-value images in the device
 
 - **Exact Duplicate Detection** - Finds identical images using MD5 hash comparison
 - **Similar Image Detection** - Finds visually similar images using perceptual hashing (pHash)
+- **Duplicate Quality Hints** - Shows a higher/lower quality hint for the unambiguous extremes of a similar group: more pixels win when sharpness, detail and compression are equivalent or better and the aspect ratio matches; file size is ignored. No hint for exact copies, ties, visible deterioration, conflicts, intermediate versions or missing data; byte-identical copies share the hint
 - **Quality Review** - Scores image quality (sharpness, detail density, blockiness) and lets you batch-send low-quality photos to trash
 - **Resolution Review** - Lists images by megapixel range for manual review
 - **Watermark Review** - Detects visible overlays on-device and hands edits off to Samsung Gallery
 - **Smart Grouping** - Groups duplicates with similarity scores
+- **Visual Comparison** - Thumbnails with folder, resolution and size that always fit the list height, plus a full-screen preview sized to each photo that keeps the selection
 - **Trash System** - Deleted images go to trash and are kept for a configurable period (30 days by default)
 - **Filters** - Choose folders to scan and filter results by match type
 - **Space Savings** - Shows potential storage savings for each duplicate group

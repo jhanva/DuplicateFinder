@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.duplicatefinder.domain.model.DuplicateGroup
 import com.duplicatefinder.domain.model.FilterCriteria
+import com.duplicatefinder.domain.model.QualityHint
 import com.duplicatefinder.domain.model.ScanPhase
 import com.duplicatefinder.domain.model.UserConfirmationRequiredException
 import com.duplicatefinder.domain.repository.GalleryFingerprintProvider
@@ -11,10 +12,12 @@ import com.duplicatefinder.domain.repository.ScanResultStore
 import com.duplicatefinder.domain.repository.SettingsRepository
 import com.duplicatefinder.domain.usecase.FilterImagesUseCase
 import com.duplicatefinder.domain.usecase.FindDuplicatesUseCase
+import com.duplicatefinder.domain.usecase.GetQualityHintsUseCase
 import com.duplicatefinder.domain.usecase.MoveToTrashUseCase
 import com.duplicatefinder.domain.usecase.ScanImagesUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,7 +34,8 @@ class DuplicatesViewModel @Inject constructor(
     private val filterImagesUseCase: FilterImagesUseCase,
     private val moveToTrashUseCase: MoveToTrashUseCase,
     private val scanResultStore: ScanResultStore,
-    private val galleryFingerprintProvider: GalleryFingerprintProvider
+    private val galleryFingerprintProvider: GalleryFingerprintProvider,
+    private val getQualityHintsUseCase: GetQualityHintsUseCase
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DuplicatesUiState())
@@ -138,6 +142,10 @@ class DuplicatesViewModel @Inject constructor(
             )
         }
     }
+
+    /** Cold flow: analysis starts on collection and is cancelled with it. */
+    fun qualityHintsFor(group: DuplicateGroup): Flow<Map<Long, QualityHint>> =
+        getQualityHintsUseCase(group)
 
     fun toggleImageSelection(imageId: Long) {
         _uiState.update {
@@ -303,6 +311,7 @@ class DuplicatesViewModel @Inject constructor(
     }
 
     fun refresh() {
+        getQualityHintsUseCase.clear()
         loadDuplicates(forceRescan = true)
     }
 }

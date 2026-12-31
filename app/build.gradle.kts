@@ -17,8 +17,8 @@ android {
         applicationId = "com.duplicatefinder"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.4.0"
+        versionCode = 8
+        versionName = "1.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -65,6 +65,18 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all { test ->
+                // PNG capture is opt-in: -Proborazzi.test.record=true
+                val record = providers.gradleProperty("roborazzi.test.record").orNull ?: "false"
+                test.systemProperty("roborazzi.test.record", record)
+                test.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            }
+        }
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -76,6 +88,7 @@ dependencies {
     // Core
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
 
     // Compose
@@ -127,6 +140,11 @@ dependencies {
     testImplementation("org.mockito:mockito-core:5.25.0")
     testImplementation("org.mockito:mockito-inline:5.2.0")
     testImplementation("org.json:json:20261213")
+    testDebugImplementation("org.robolectric:robolectric:4.18.1")
+    testDebugImplementation("io.github.takahirom.roborazzi:roborazzi:1.85.0")
+    testDebugImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.85.0")
+    testDebugImplementation("io.coil-kt:coil-test:2.7.0")
+    testDebugImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
