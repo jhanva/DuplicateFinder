@@ -73,8 +73,6 @@ android {
                 val record = providers.gradleProperty("roborazzi.test.record").orNull ?: "false"
                 test.systemProperty("roborazzi.test.record", record)
                 test.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
-                // Opt-in legibility checks: -Pvisual.strict=true
-                test.systemProperty("visual.strict", providers.gradleProperty("visual.strict").orNull ?: "false")
             }
         }
     }

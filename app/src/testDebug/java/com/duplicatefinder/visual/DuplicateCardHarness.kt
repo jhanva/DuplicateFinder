@@ -10,16 +10,31 @@ import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -27,7 +42,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -39,20 +56,17 @@ import com.duplicatefinder.R
 import com.duplicatefinder.domain.model.DuplicateGroup
 import com.duplicatefinder.domain.model.ImageItem
 import com.duplicatefinder.domain.model.MatchType
+import com.duplicatefinder.domain.model.QualityHint
 import com.duplicatefinder.presentation.components.DuplicateGroupCard
 import com.duplicatefinder.presentation.theme.DuplicateFinderTheme
 import com.duplicatefinder.util.extension.formatFileSize
 
-/**
- * The only place that calls the production card. When it gains
- * `qualityHints: Map<Long, QualityHint>`, add the parameter here (default
- * `emptyMap()`), pass it through from [DuplicatesContainer], and supply hints
- * per fixture id (see [Fixtures]: group N uses ids N*100 + index).
- */
+/** The only place that calls the production card. */
 @Composable
 private fun CardUnderTest(
     group: DuplicateGroup,
     selected: Set<Long>,
+    qualityHints: Map<Long, QualityHint>,
     onImageClick: (Long) -> Unit,
     onGroupClick: () -> Unit,
     modifier: Modifier
@@ -62,7 +76,8 @@ private fun CardUnderTest(
         selectedImages = selected,
         onImageClick = onImageClick,
         onGroupClick = onGroupClick,
-        modifier = modifier
+        modifier = modifier,
+        qualityHints = qualityHints
     )
 }
 
@@ -70,8 +85,12 @@ fun cardTag(group: DuplicateGroup) = "card-${group.id}"
 
 const val LIST_TAG = "duplicates-list"
 
-/** Mirrors the populated state of DuplicatesScreen: app bar, summary row and padded list. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Mirrors the populated state of DuplicatesScreen: app bar and its actions, wrapping
+ * summary, padded list and selection bar. The screen itself cannot be rendered here
+ * because it hard-codes empty quality hints.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DuplicatesContainer(
     groups: List<DuplicateGroup>,
@@ -83,7 +102,20 @@ fun DuplicatesContainer(
     DuplicateFinderTheme(darkTheme = darkTheme) {
         var selected by remember { mutableStateOf(initialSelection) }
         Scaffold(
-            topBar = { TopAppBar(title = { Text(stringResource(R.string.duplicates_title)) }) }
+            topBar = {
+                TopAppBar(
+                    title = { Text(stringResource(R.string.duplicates_title)) },
+                    actions = {
+                        if (selected.isNotEmpty()) {
+                            ActionIcon(Icons.Default.CheckCircle, R.string.duplicates_deselect_all)
+                        }
+                        ActionIcon(Icons.Default.SelectAll, R.string.duplicates_select_all)
+                        ActionIcon(Icons.Default.FilterList, R.string.filter_title)
+                        ActionIcon(Icons.Default.Refresh, R.string.duplicates_refresh)
+                    }
+                )
+            },
+            bottomBar = { if (selected.isNotEmpty()) SelectionBar(selected.size) }
         ) { paddingValues ->
             Box(
                 modifier = Modifier
@@ -91,28 +123,31 @@ fun DuplicatesContainer(
                     .padding(paddingValues)
             ) {
                 Column {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = pluralStringResource(
-                                R.plurals.duplicates_groups,
-                                groups.size,
-                                groups.size
-                            ),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.duplicates_potential_savings,
-                                groups.sumOf { it.potentialSavings }.formatFileSize()
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                    val savings = groups.sumOf { it.potentialSavings }
+                    if (savings > 0) {
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = pluralStringResource(
+                                    R.plurals.duplicates_groups,
+                                    groups.size,
+                                    groups.size
+                                ),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.duplicates_potential_savings,
+                                    savings.formatFileSize()
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                     LazyColumn(
                         modifier = Modifier.testTag(LIST_TAG),
@@ -123,6 +158,7 @@ fun DuplicatesContainer(
                             CardUnderTest(
                                 group = group,
                                 selected = selected,
+                                qualityHints = Fixtures.qualityHints,
                                 onImageClick = { id ->
                                     selected = if (id in selected) selected - id else selected + id
                                     onImageClick(id)
@@ -138,9 +174,69 @@ fun DuplicatesContainer(
     }
 }
 
+@Composable
+private fun ActionIcon(icon: ImageVector, description: Int) {
+    IconButton(onClick = {}) {
+        Icon(imageVector = icon, contentDescription = stringResource(description))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SelectionBar(count: Int) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = pluralStringResource(R.plurals.duplicates_selected, count, count),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.align(Alignment.CenterVertically)
+            )
+            Button(
+                onClick = {},
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error
+                ),
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = stringResource(R.string.duplicates_delete_selected),
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+            }
+        }
+    }
+}
+
 object Fixtures {
     private const val LONG_NAME =
         "IMG_20261231_235959_vacaciones_familiares_en_la_costa_version_editada_final_definitiva_copia"
+
+    /** Too long for the two folder lines of any tile. */
+    val LONG_FOLDER =
+        "Fotos de las vacaciones familiares en la costa del verano pasado con los primos " +
+            "y los abuelos copia de seguridad antigua del telefono anterior"
+
+    /** The exact group also gets hints: the card must hide them. */
+    val qualityHints: Map<Long, QualityHint> = mapOf(
+        100L to QualityHint.HIGHER,
+        101L to QualityHint.LOWER,
+        200L to QualityHint.HIGHER,
+        201L to QualityHint.LOWER,
+        300L to QualityHint.HIGHER,
+        301L to QualityHint.LOWER
+    )
 
     val groups: List<DuplicateGroup> = listOf(
         group(1, MatchType.EXACT, 1f, listOf("IMG_0001.jpg", "IMG_0001 (copy).jpg")),
@@ -159,7 +255,7 @@ object Fixtures {
             ImageItem(
                 id = id,
                 uri = Uri.parse("content://visual-test/$id"),
-                path = "/fake/$name",
+                path = if (number == 2) "/fake/$LONG_FOLDER/$name" else "/fake/$name",
                 name = name,
                 // Large on purpose: the savings label reaches its widest form.
                 size = 987L * 1024 * 1024,
