@@ -68,6 +68,12 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            all { test ->
+                // PNG capture is opt-in: -Proborazzi.test.record=true
+                val record = providers.gradleProperty("roborazzi.test.record").orNull ?: "false"
+                test.systemProperty("roborazzi.test.record", record)
+                test.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            }
         }
     }
 
@@ -135,6 +141,9 @@ dependencies {
     testImplementation("org.mockito:mockito-inline:5.2.0")
     testImplementation("org.json:json:20261213")
     testDebugImplementation("org.robolectric:robolectric:4.18.1")
+    testDebugImplementation("io.github.takahirom.roborazzi:roborazzi:1.85.0")
+    testDebugImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.85.0")
+    testDebugImplementation("io.coil-kt:coil-test:2.7.0")
     testDebugImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
