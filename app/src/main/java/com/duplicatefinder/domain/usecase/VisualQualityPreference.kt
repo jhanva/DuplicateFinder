@@ -2,13 +2,14 @@ package com.duplicatefinder.domain.usecase
 
 import com.duplicatefinder.domain.model.ImageItem
 import com.duplicatefinder.domain.model.ImageQualityMetrics
-import kotlin.math.abs
+import com.duplicatefinder.domain.model.QualityHint
 
 /**
  * Visual preference between versions of the same picture.
  *
- * Uses only pixel dimensions, visual metrics and, at equal resolution, the global score.
- * File size is ignored. The result is advisory and changes nothing.
+ * Only pixel dimensions and visual metrics decide. File size is ignored, and so is the global
+ * score: its weighted metric gaps within tolerance stay below what would be significant. The
+ * result is advisory and changes nothing.
  */
 object VisualQualityPreference {
 
@@ -20,11 +21,10 @@ object VisualQualityPreference {
 
     enum class Result { PREFER_A, PREFER_B, TIE, CONFLICT }
 
-    /** Metric differences up to these values are equivalent (metrics are 0..1, score 0..100). */
+    /** Metric differences up to these values are equivalent (metrics are 0..1). */
     const val SHARPNESS_TOLERANCE = 0.05f
     const val DETAIL_TOLERANCE = 0.03f
     const val BLOCKINESS_TOLERANCE = 0.05f
-    const val SCORE_TOLERANCE = 5f
 
     /** Relative differences (larger / smaller - 1) up to these values are equivalent. */
     const val RESOLUTION_TOLERANCE = 0.02
@@ -41,10 +41,10 @@ object VisualQualityPreference {
         if (!a.isValid() || !b.isValid()) return Result.CONFLICT
         if (relativeGap(a.aspect(), b.aspect()) > ASPECT_TOLERANCE) return Result.CONFLICT
 
-        val aWins = a.clearlyBeats(b)
-        val bWins = b.clearlyBeats(a)
+        val aWins = a.metrics.clearlyBeats(b.metrics)
+        val bWins = b.metrics.clearlyBeats(a.metrics)
 
-        if (relativeGap(a.pixels().toDouble(), b.pixels().toDouble()) > RESOLUTION_TOLERANCE) {
+        if (differentResolution(a.pixels(), b.pixels())) {
             val aIsLarger = a.pixels() > b.pixels()
             return when {
                 if (aIsLarger) bWins else aWins -> Result.CONFLICT
@@ -53,57 +53,78 @@ object VisualQualityPreference {
             }
         }
 
-        val scoreGap = a.score - b.score
-        val scoreDiffers = abs(scoreGap) > SCORE_TOLERANCE + FLOAT_EPSILON
         return when {
             aWins && bWins -> Result.CONFLICT
-            aWins -> if (scoreDiffers && scoreGap < 0f) Result.CONFLICT else Result.PREFER_A
-            bWins -> if (scoreDiffers && scoreGap > 0f) Result.CONFLICT else Result.PREFER_B
-            scoreDiffers -> Result.CONFLICT
+            aWins -> Result.PREFER_A
+            bWins -> Result.PREFER_B
             else -> Result.TIE
         }
     }
 
     /**
-     * Recommended version of one duplicate group in O(n log n), without comparing all pairs.
+     * Unambiguous extremes of one group of versions, in the order of the input.
      *
-     * Returns null if the candidate has a conflict with any version or ties with all of them.
-     * Among equivalent best versions, one is chosen independently of the input order.
+     * HIGHER: has no conflict, is preferred to some version and no version is preferred to it.
+     * LOWER: the opposite. Everything else, including intermediate versions, is absent.
+     * Equivalent extremes all get the hint.
+     *
+     * Equals applying [compare] to every pair, but in O(n): having no conflict and never losing
+     * (or never winning) only depends on the extreme value of each dimension in the group.
      */
-    fun recommend(versions: List<Version>): Version? {
-        val ordered = versions.sortedWith(
-            compareByDescending<Version> { it.pixels() }
-                .thenByDescending { it.score }
-                .thenBy { it.image.id }
-        )
-        var candidate = ordered.firstOrNull() ?: return null
-        for (version in ordered) {
-            if (compare(version, candidate) == Result.PREFER_A) candidate = version
-        }
+    fun extremes(versions: List<Version>): Map<Version, QualityHint> {
+        if (versions.size < 2 || versions.any { !it.isValid() }) return emptyMap()
 
-        var beatsAny = false
-        for (version in ordered) {
-            if (version === candidate) continue
-            when (compare(candidate, version)) {
-                Result.PREFER_A -> beatsAny = true
-                Result.TIE -> Unit
-                Result.PREFER_B, Result.CONFLICT -> return null
+        val minPixels = versions.minOf { it.pixels() }
+        val maxPixels = versions.maxOf { it.pixels() }
+        val minAspect = versions.minOf { it.aspect() }
+        val maxAspect = versions.maxOf { it.aspect() }
+        val best = ImageQualityMetrics(
+            sharpness = versions.maxOf { it.metrics.sharpness },
+            detailDensity = versions.maxOf { it.metrics.detailDensity },
+            blockiness = versions.minOf { it.metrics.blockiness }
+        )
+        val worst = ImageQualityMetrics(
+            sharpness = versions.minOf { it.metrics.sharpness },
+            detailDensity = versions.minOf { it.metrics.detailDensity },
+            blockiness = versions.maxOf { it.metrics.blockiness }
+        )
+
+        return buildMap {
+            for (version in versions) {
+                val aspect = version.aspect()
+                if (relativeGap(aspect, minAspect) > ASPECT_TOLERANCE ||
+                    relativeGap(aspect, maxAspect) > ASPECT_TOLERANCE
+                ) {
+                    continue
+                }
+                val hasLarger = differentResolution(maxPixels, version.pixels())
+                val hasSmaller = differentResolution(version.pixels(), minPixels)
+
+                if (!hasLarger && !best.clearlyBeats(version.metrics)) {
+                    if (hasSmaller || version.metrics.clearlyBeats(worst)) {
+                        put(version, QualityHint.HIGHER)
+                    }
+                } else if (!hasSmaller && !version.metrics.clearlyBeats(worst)) {
+                    put(version, QualityHint.LOWER)
+                }
             }
         }
-        return candidate.takeIf { beatsAny }
     }
 
-    private fun Version.clearlyBeats(other: Version): Boolean =
-        metrics.sharpness - other.metrics.sharpness > SHARPNESS_TOLERANCE + FLOAT_EPSILON ||
-            metrics.detailDensity - other.metrics.detailDensity >
-            DETAIL_TOLERANCE + FLOAT_EPSILON ||
-            other.metrics.blockiness - metrics.blockiness > BLOCKINESS_TOLERANCE + FLOAT_EPSILON
+    private fun differentResolution(x: Long, y: Long): Boolean =
+        relativeGap(x.toDouble(), y.toDouble()) > RESOLUTION_TOLERANCE
 
+    private fun ImageQualityMetrics.clearlyBeats(other: ImageQualityMetrics): Boolean =
+        sharpness - other.sharpness > SHARPNESS_TOLERANCE + FLOAT_EPSILON ||
+            detailDensity - other.detailDensity > DETAIL_TOLERANCE + FLOAT_EPSILON ||
+            other.blockiness - blockiness > BLOCKINESS_TOLERANCE + FLOAT_EPSILON
+
+    /** NaN and infinities fall outside every range. */
     private fun Version.isValid(): Boolean =
-        image.width > 0 && image.height > 0 && score.isFinite() &&
-            metrics.sharpness.isFinite() &&
-            metrics.detailDensity.isFinite() &&
-            metrics.blockiness.isFinite()
+        image.width > 0 && image.height > 0 && score in 0f..100f &&
+            metrics.sharpness in 0f..1f &&
+            metrics.detailDensity in 0f..1f &&
+            metrics.blockiness in 0f..1f
 
     private fun Version.pixels(): Long = image.width.toLong() * image.height.toLong()
 

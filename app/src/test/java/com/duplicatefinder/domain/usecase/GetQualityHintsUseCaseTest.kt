@@ -10,7 +10,6 @@ import com.duplicatefinder.domain.model.MatchType
 import com.duplicatefinder.domain.model.QualityHint.HIGHER
 import com.duplicatefinder.domain.model.QualityHint.LOWER
 import com.duplicatefinder.domain.testImage
-import com.duplicatefinder.util.image.ImageQualityScorer
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -23,8 +22,6 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import kotlin.math.abs
-import kotlin.random.Random
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class GetQualityHintsUseCaseTest {
@@ -78,10 +75,10 @@ class GetQualityHintsUseCaseTest {
     }
 
     @Test
-    fun `insignificant differences have no hints`() = runTest {
-        val repository = FakeRepository(mapOf(1L to 0.50f, 2L to 0.55f))
+    fun `equivalent images of the same resolution have no hints`() = runTest {
+        val repository = FakeRepository(mapOf(1L to 0.50f, 2L to 0.52f))
 
-        val result = hints(repository, group(image(1), image(2, 1100, 1100)))
+        val result = hints(repository, group(image(1), image(2)))
 
         assertEquals(emptyMap<Long, Any>(), result)
     }
@@ -115,29 +112,50 @@ class GetQualityHintsUseCaseTest {
     }
 
     @Test
-    fun `more pixels without a clear visual advantage give no hints`() = runTest {
-        val rescaled = listOf(0.6f to 0.6f, 0.6f to 0.55f, 0.6f to 0.65f, 0.6f to 0.2f)
-
-        rescaled.forEach { (original, upscaled) ->
-            val repository = FakeRepository(mapOf(1L to original, 2L to upscaled))
+    fun `more pixels win with equivalent or better quality`() = runTest {
+        listOf(0.6f to 0.6f, 0.6f to 0.58f, 0.6f to 0.8f).forEach { (small, large) ->
+            val repository = FakeRepository(mapOf(1L to small, 2L to large))
             val result = hints(repository, group(image(1), image(2, 2000, 2000)))
 
-            assertEquals("$original to $upscaled", emptyMap<Long, Any>(), result)
+            assertEquals("$small to $large", mapOf(1L to LOWER, 2L to HIGHER), result)
         }
     }
 
     @Test
-    fun `clearly sharper image of equal or larger resolution wins`() = runTest {
-        val repository = FakeRepository(mapOf(1L to 0.3f, 2L to 0.8f))
+    fun `visible deterioration in the larger image gives no hints`() = runTest {
+        listOf(
+            ImageQualityMetrics(0.2f, 0.6f, 0f),
+            ImageQualityMetrics(0.6f, 0.2f, 0f),
+            ImageQualityMetrics(0.6f, 0.6f, 0.4f),
+            ImageQualityMetrics(0.9f, 0.9f, 0.4f)
+        ).forEach { artifacts ->
+            val repository = object : BaseQualityRepositoryFake() {
+                override suspend fun calculateQualityMetrics(image: ImageItem) =
+                    if (image.id == 2L) artifacts else ImageQualityMetrics(0.6f, 0.6f, 0f)
+            }
+            val result = GetQualityHintsUseCase(repository, StandardTestDispatcher(testScheduler))(
+                group(image(1), image(2, 2000, 2000))
+            ).first()
 
-        val result = hints(repository, group(image(1), image(2, 2000, 2000)))
-
-        assertEquals(mapOf(1L to LOWER, 2L to HIGHER), result)
+            assertEquals("$artifacts", emptyMap<Long, Any>(), result)
+        }
     }
 
     @Test
-    fun `a conflict withholds the lower hint too`() = runTest {
-        // 2 loses to 1 but is much larger than 3, which scores the same.
+    fun `intermediate versions are not labelled`() = runTest {
+        val repository = FakeRepository(mapOf(1L to 0.3f, 2L to 0.6f, 3L to 0.9f))
+
+        val result = hints(
+            repository,
+            group(image(1), image(2, 1500, 1500), image(3, 2000, 2000))
+        )
+
+        assertEquals(mapOf(1L to LOWER, 3L to HIGHER), result)
+    }
+
+    @Test
+    fun `a version that wins and loses is intermediate`() = runTest {
+        // 2 loses to 1 and beats the smaller 3, so it is intermediate.
         val repository = FakeRepository(mapOf(1L to 0.9f, 2L to 0.4f, 3L to 0.4f))
 
         val result = hints(
@@ -145,16 +163,16 @@ class GetQualityHintsUseCaseTest {
             group(image(1, 2000, 2000), image(2, 2000, 2000), image(3))
         )
 
-        assertEquals(mapOf(1L to HIGHER), result)
+        assertEquals(mapOf(1L to HIGHER, 3L to LOWER), result)
     }
 
     @Test
-    fun `sharper but much smaller image is a conflict`() = runTest {
-        val repository = FakeRepository(mapOf(1L to 0.9f, 2L to 0.5f, 3L to 0.3f))
+    fun `different aspect ratio gives no hints`() = runTest {
+        val repository = FakeRepository(mapOf(1L to 0.3f, 2L to 0.8f))
 
-        val result = hints(repository, group(image(1), image(2, 2000, 2000), image(3)))
+        val result = hints(repository, group(image(1), image(2, 2000, 1000)))
 
-        assertEquals(mapOf(3L to LOWER), result)
+        assertEquals(emptyMap<Long, Any>(), result)
     }
 
     @Test
@@ -202,38 +220,6 @@ class GetQualityHintsUseCaseTest {
 
         assertEquals(images.associate { it.id to if (it.id % 2 == 0L) HIGHER else LOWER }, result)
         assertEquals(emptyList<Long>(), repository.analyzed)
-    }
-
-    @Test
-    fun `ranking matches the pairwise rules`() = runTest {
-        val random = Random(7)
-        repeat(300) {
-            val images = (1L..random.nextLong(2, 9)).map { id ->
-                image(id, width = listOf(800, 950, 1000, 1300, 2000).random(random))
-            }
-            val levels = images.associate { it.id to random.nextInt(3, 10) / 10f }
-            fun score(i: ImageItem) = ImageQualityScorer.score(
-                i, ImageQualityMetrics(levels.getValue(i.id), levels.getValue(i.id), 0f)
-            )
-            fun beats(a: ImageItem, b: ImageItem) =
-                score(a) - score(b) >= 8f && a.width >= b.width * 0.9
-            fun conflict(a: ImageItem, b: ImageItem) = !beats(a, b) && !beats(b, a) &&
-                (abs(score(a) - score(b)) >= 8f ||
-                    maxOf(a.width, b.width) >= minOf(a.width, b.width) * 1.5)
-
-            val expected = images.mapNotNull { a ->
-                val wins = images.any { beats(a, it) }
-                val loses = images.any { beats(it, a) }
-                when {
-                    images.any { conflict(a, it) } || wins == loses -> null
-                    else -> a.id to if (wins) HIGHER else LOWER
-                }
-            }.toMap()
-
-            val result = hints(FakeRepository(levels), group(*images.toTypedArray()))
-
-            assertEquals("$levels ${images.map { it.width }}", expected, result)
-        }
     }
 
     @Test

@@ -1,12 +1,13 @@
 package com.duplicatefinder.domain.usecase
 
 import com.duplicatefinder.domain.model.ImageQualityMetrics
+import com.duplicatefinder.domain.model.QualityHint
 import com.duplicatefinder.domain.testImage
 import com.duplicatefinder.domain.usecase.VisualQualityPreference.Result
 import com.duplicatefinder.domain.usecase.VisualQualityPreference.Version
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
+import kotlin.random.Random
 
 class VisualQualityPreferenceTest {
 
@@ -49,10 +50,14 @@ class VisualQualityPreferenceTest {
     }
 
     @Test
-    fun `same resolution with mixed or contradicting evidence is a conflict`() {
+    fun `same resolution with mixed evidence is a conflict`() {
         assertCompare(Result.CONFLICT, version(sharpness = 0.6f), version(detail = 0.45f))
-        assertCompare(Result.CONFLICT, version(sharpness = 0.6f, score = 40f), version())
-        assertCompare(Result.CONFLICT, version(score = 70f), version())
+    }
+
+    @Test
+    fun `score never overrides the metrics`() {
+        assertCompare(Result.PREFER_A, version(sharpness = 0.6f, score = 40f), version())
+        assertCompare(Result.TIE, version(score = 70f), version())
     }
 
     @Test
@@ -65,41 +70,76 @@ class VisualQualityPreferenceTest {
         assertCompare(Result.CONFLICT, version(width = 0), version())
         assertCompare(Result.CONFLICT, version(sharpness = Float.NaN), version())
         assertCompare(Result.CONFLICT, version(score = Float.POSITIVE_INFINITY), version())
+        listOf(
+            version(sharpness = 1.1f), version(detail = -0.1f), version(blockiness = 2f),
+            version(score = 101f), version(score = -1f)
+        ).forEach { assertCompare(Result.CONFLICT, it, version()) }
     }
 
     @Test
-    fun `recommend picks the best version in any order`() {
-        val best = version(id = 3, width = 4000, height = 3000)
-        val group = listOf(version(id = 1), version(id = 2, width = 1000, height = 750), best)
+    fun `only the unambiguous extremes of three or more versions are hinted`() {
+        val best = version(id = 1, width = 4000, height = 3000)
+        val middle = version(id = 2)
+        val worst = version(id = 3, width = 1000, height = 750)
 
-        assertEquals(best, VisualQualityPreference.recommend(group))
-        assertEquals(best, VisualQualityPreference.recommend(group.reversed()))
+        val expected = mapOf(best to QualityHint.HIGHER, worst to QualityHint.LOWER)
+        assertEquals(expected, VisualQualityPreference.extremes(listOf(middle, worst, best)))
+        assertEquals(expected, VisualQualityPreference.extremes(listOf(best, middle, worst)))
     }
 
     @Test
-    fun `recommend picks the clearly better of two nearly equal resolutions`() {
-        val sharper = version(id = 1, sharpness = 0.7f)
-        val slightlyLarger = version(id = 2, width = 2010)
+    fun `equivalent extremes share the hint without picking one`() {
+        val versions = listOf(
+            version(id = 1), version(id = 2),
+            version(id = 3, width = 1000, height = 750), version(id = 4, width = 1000, height = 750)
+        )
 
-        assertEquals(sharper, VisualQualityPreference.recommend(listOf(slightlyLarger, sharper)))
+        assertEquals(
+            listOf(QualityHint.HIGHER, QualityHint.HIGHER, QualityHint.LOWER, QualityHint.LOWER),
+            versions.map { VisualQualityPreference.extremes(versions)[it] }
+        )
     }
 
     @Test
-    fun `recommend keeps a stable choice among equivalent best versions`() {
-        val group = listOf(version(id = 2), version(id = 1), version(id = 3, width = 1000, height = 750))
-
-        assertEquals(1L, VisualQualityPreference.recommend(group)?.image?.id)
-        assertEquals(1L, VisualQualityPreference.recommend(group.reversed())?.image?.id)
+    fun `extremes are empty for ties, single versions and invalid data`() {
+        listOf(
+            emptyList(),
+            listOf(version()),
+            listOf(version(id = 1), version(id = 2)),
+            listOf(version(id = 1, sharpness = 0.9f), version(id = 2), version(id = 3, score = 101f))
+        ).forEach { assertEquals(emptyMap<Version, QualityHint>(), VisualQualityPreference.extremes(it)) }
     }
 
     @Test
-    fun `recommend returns nothing on conflict, full tie or no comparison`() {
-        val degraded = version(id = 1, width = 4000, height = 3000, sharpness = 0.3f)
+    fun `extremes match comparing every pair`() {
+        val random = Random(7)
+        val dimensions =
+            listOf(2000 to 1500, 1500 to 2000, 2020 to 1515, 2040 to 1530, 1000 to 750, 4000 to 3000, 2000 to 2000)
+        repeat(20_000) {
+            val versions = (1L..random.nextLong(2, 7)).map { id ->
+                val (width, height) = dimensions.random(random)
+                version(
+                    id = id,
+                    width = width,
+                    height = height,
+                    sharpness = 0.5f + random.nextInt(3) * 0.04f,
+                    detail = 0.4f + random.nextInt(3) * 0.02f,
+                    blockiness = 0.1f + random.nextInt(3) * 0.04f
+                )
+            }
 
-        assertNull(VisualQualityPreference.recommend(listOf(degraded, version(id = 2))))
-        assertNull(VisualQualityPreference.recommend(listOf(version(id = 1), version(id = 2))))
-        assertNull(VisualQualityPreference.recommend(listOf(version())))
-        assertNull(VisualQualityPreference.recommend(emptyList()))
+            val expected = versions.mapNotNull { a ->
+                val results = versions.filter { it !== a }.map { VisualQualityPreference.compare(a, it) }
+                val beats = Result.PREFER_A in results
+                val beaten = Result.PREFER_B in results
+                when {
+                    Result.CONFLICT in results || beats == beaten -> null
+                    else -> a to if (beats) QualityHint.HIGHER else QualityHint.LOWER
+                }
+            }.toMap()
+
+            assertEquals("$versions", expected, VisualQualityPreference.extremes(versions))
+        }
     }
 
     private fun assertCompare(expected: Result, a: Version, b: Version) {
