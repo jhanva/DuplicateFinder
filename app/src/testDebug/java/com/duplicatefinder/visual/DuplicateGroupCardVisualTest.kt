@@ -657,7 +657,8 @@ class DuplicateGroupCardVisualTest(private val screen: Screen) {
         @JvmStatic
         @Parameters(name = "{0}")
         fun screens(): List<Screen> {
-            val sizes = listOf(320 to 800, 360 to 800, 640 to 320)
+            val sizes = listOf(320 to 800, 360 to 800, 412 to 915, 600 to 960) +
+                listOf(640 to 320, 640 to 360, 800 to 320, 800 to 360, 915 to 412, 960 to 600)
             return sizes.flatMap { (width, height) ->
                 listOf(false, true).flatMap { dark ->
                     listOf(1f, 2f).map { Screen(width, height, dark, it) }
