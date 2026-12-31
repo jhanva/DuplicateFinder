@@ -2,6 +2,7 @@ package com.duplicatefinder.presentation.screens.duplicates
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -39,6 +40,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -51,6 +54,7 @@ import com.duplicatefinder.domain.model.DuplicateGroup
 import com.duplicatefinder.domain.model.MatchType
 import com.duplicatefinder.domain.model.QualityHint
 import com.duplicatefinder.presentation.components.DuplicateGroupCard
+import com.duplicatefinder.presentation.components.NO_BREAK_SPACE
 import com.duplicatefinder.presentation.components.ScanProgressIndicator
 import com.duplicatefinder.util.extension.formatFileSize
 import kotlinx.coroutines.flow.Flow
@@ -69,11 +73,15 @@ internal fun DuplicatesContent(
     onDeleteClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Short (landscape) screens give the bars' spare height to the list.
+    val isShort = LocalConfiguration.current.screenHeightDp < SHORT_SCREEN_DP
+
     Scaffold(
         modifier = modifier,
         topBar = {
             DuplicatesTopBar(
                 hasSelection = uiState.hasSelection,
+                isCompact = isShort,
                 onDeselectAll = onDeselectAll,
                 onSelectAll = onSelectAll,
                 onFilter = onFilter,
@@ -88,7 +96,7 @@ internal fun DuplicatesContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(horizontal = 16.dp, vertical = if (isShort) 0.dp else 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -124,11 +132,13 @@ internal fun DuplicatesContent(
             }
         }
     ) { paddingValues ->
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
+            // A thumbnail never exceeds the list viewport, so it can always be seen whole.
+            val maxThumbnailHeight = (maxHeight - THUMBNAIL_MARGIN).coerceAtLeast(48.dp)
             when {
                 uiState.isLoading || uiState.isDeleting -> {
                     val progress = uiState.scanProgress
@@ -175,7 +185,9 @@ internal fun DuplicatesContent(
                     // room of the groups on short screens with large fonts.
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag(DUPLICATES_LIST_TAG),
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -203,6 +215,8 @@ internal fun DuplicatesContent(
                                 selectedImages = uiState.selectedImages,
                                 onImageClick = onToggleImage,
                                 onGroupClick = {},
+                                modifier = Modifier.testTag(duplicateCardTag(group.id)),
+                                maxThumbnailHeight = maxThumbnailHeight,
                                 qualityHints = rememberQualityHints(group, isVisible, qualityHintsFor)
                             )
                         }
@@ -228,7 +242,7 @@ private fun SavingsHeader(groupCount: Int, potentialSavings: Long) {
         Text(
             text = stringResource(
                 R.string.duplicates_potential_savings,
-                potentialSavings.formatFileSize()
+                potentialSavings.formatFileSize().replace(' ', NO_BREAK_SPACE)
             ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.primary
@@ -237,6 +251,11 @@ private fun SavingsHeader(groupCount: Int, potentialSavings: Long) {
 }
 
 private const val SAVINGS_HEADER_KEY = "savings-header"
+private const val SHORT_SCREEN_DP = 480
+private val THUMBNAIL_MARGIN = 16.dp
+
+internal const val DUPLICATES_LIST_TAG = "duplicates-list"
+internal fun duplicateCardTag(groupId: String) = "card-$groupId"
 
 /**
  * Hints of [group], analysed only while it is visible and the screen is started. They are

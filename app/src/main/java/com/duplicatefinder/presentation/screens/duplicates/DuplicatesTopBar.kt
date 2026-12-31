@@ -17,6 +17,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +27,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.duplicatefinder.R
 
@@ -36,6 +38,7 @@ private class BarAction(val icon: ImageVector, val labelRes: Int, val onClick: (
 @Composable
 internal fun DuplicatesTopBar(
     hasSelection: Boolean,
+    isCompact: Boolean,
     onDeselectAll: () -> Unit,
     onSelectAll: () -> Unit,
     onFilter: () -> Unit,
@@ -57,6 +60,7 @@ internal fun DuplicatesTopBar(
     BoxWithConstraints {
         val visible = visibleActionCount(maxWidth.value, titleWidthDp, actions.size)
         TopAppBar(
+            expandedHeight = if (isCompact) 48.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
             title = {
                 // Shrinks only if the title does not fit even with every action in the menu.
                 Text(

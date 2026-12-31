@@ -20,6 +20,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -27,7 +31,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
@@ -74,17 +78,39 @@ internal fun DuplicateImagePreview(
                 }
 
                 BoxWithConstraints {
-                    val imageHeight = max(maxHeight * 0.6f, 160.dp)
+                    // The decoded image already has the EXIF rotation applied, unlike the
+                    // MediaStore dimensions, which only size the box while it loads.
+                    var decodedRatio by remember(image.id) { mutableStateOf<Float?>(null) }
+                    val ratio = decodedRatio
+                        ?: if (image.width > 0 && image.height > 0) {
+                            image.width.toFloat() / image.height
+                        } else {
+                            null
+                        }
+                    // As tall as the image needs, leaving part of the details in sight.
+                    val heightLimit = maxHeight * MAX_IMAGE_HEIGHT_FRACTION
+                    val imageHeight = if (ratio == null) {
+                        heightLimit
+                    } else {
+                        min((maxWidth - HORIZONTAL_PADDING * 2) / ratio, heightLimit)
+                    }
                     Column(
                         modifier = Modifier
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(horizontal = HORIZONTAL_PADDING, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         AsyncImage(
                             model = image.uri,
                             contentDescription = image.name,
                             contentScale = ContentScale.Fit,
+                            onSuccess = { state ->
+                                val drawable = state.result.drawable
+                                if (drawable.intrinsicWidth > 0 && drawable.intrinsicHeight > 0) {
+                                    decodedRatio = drawable.intrinsicWidth.toFloat() /
+                                        drawable.intrinsicHeight
+                                }
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(imageHeight)
@@ -96,6 +122,9 @@ internal fun DuplicateImagePreview(
         }
     }
 }
+
+private val HORIZONTAL_PADDING = 16.dp
+private const val MAX_IMAGE_HEIGHT_FRACTION = 0.8f
 
 @Composable
 private fun ImageMetadata(

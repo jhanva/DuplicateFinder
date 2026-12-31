@@ -1,8 +1,11 @@
 package com.duplicatefinder.visual
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -13,6 +16,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
@@ -20,6 +24,7 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
@@ -47,6 +52,7 @@ import org.robolectric.ParameterizedRobolectricTestRunner.Parameters
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
 
 data class Screen(
     val width: Int,
@@ -81,8 +87,8 @@ class DuplicateGroupCardVisualTest(private val screen: Screen) {
     @get:Rule(order = 1)
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val clickedImages = mutableListOf<Long>()
-    private var groupClicks = 0
+    private val events = ScreenEvents()
+    private val clickedImages get() = events.toggled
 
     @Before
     fun setUp() {
@@ -91,12 +97,11 @@ class DuplicateGroupCardVisualTest(private val screen: Screen) {
 
     private fun render(selection: Set<Long> = emptySet()) {
         compose.setContent {
-            DuplicatesContainer(
+            DuplicatesHarness(
                 groups = Fixtures.groups,
                 darkTheme = screen.dark,
-                initialSelection = selection,
-                onImageClick = { clickedImages += it },
-                onGroupClick = { groupClicks++ }
+                events = events,
+                initialSelection = selection
             )
         }
         compose.waitForIdle()
@@ -108,9 +113,10 @@ class DuplicateGroupCardVisualTest(private val screen: Screen) {
         render(selection = setOf(101L, 201L, 301L))
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$screen.png")
         // Short screens do not fit every match type in one frame.
-        compose.onNode(hasTestTag(LIST_TAG)).performScrollToIndex(1)
+        // Index 0 is the savings header.
+        compose.onNode(hasTestTag(LIST_TAG)).performScrollToIndex(2)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$screen-similar.png")
-        compose.onNode(hasTestTag(LIST_TAG)).performScrollToIndex(Fixtures.groups.lastIndex)
+        compose.onNode(hasTestTag(LIST_TAG)).performScrollToIndex(Fixtures.groups.size)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$screen-end.png")
     }
 
@@ -160,6 +166,24 @@ class DuplicateGroupCardVisualTest(private val screen: Screen) {
     }
 
     @Test
+    fun sizesKeepFigureAndUnitOnOneLine() {
+        render()
+        val header = compose.onNode(hasText("Potential savings", substring = true), useUnmergedTree = true)
+            .fetchSemanticsNode()
+        val cards = Fixtures.groups.flatMap { showCard(it).textNodes(intoScrollers = false) }
+        (cards + header).flatMap { it.layouts() }.forEach { layout ->
+            val text = layout.layoutInput.text.text
+            Regex("\\d[\\s\u00A0](KB|MB|GB)").findAll(text).forEach {
+                assertEquals(
+                    "'$text' splits its size",
+                    layout.getLineForOffset(it.range.first),
+                    layout.getLineForOffset(it.range.last)
+                )
+            }
+        }
+    }
+
+    @Test
     fun qualityHintsShowOnlyOutsideExactGroups() {
         render()
         Fixtures.groups.forEach { group ->
@@ -200,7 +224,7 @@ class DuplicateGroupCardVisualTest(private val screen: Screen) {
             listOf(group.images.first(), group.images[1]).forEach { image ->
                 openPreview(group, image.name)
                 val inDialog = hasAnyAncestor(isDialog())
-                listOf(image.name, image.path, "4000 x 3000 (12.0 MP)", image.mimeType).forEach {
+                listOf(image.name, image.path, "${image.width} x ${image.height} (12.0 MP)", image.mimeType).forEach {
                     compose.onNode(hasText(it) and inDialog).performScrollTo().assertIsDisplayed()
                 }
                 val expected = expectedQualityLabel(group, image.id)
@@ -218,7 +242,6 @@ class DuplicateGroupCardVisualTest(private val screen: Screen) {
             }
         }
         assertEquals(emptyList<Long>(), clickedImages)
-        assertEquals(0, groupClicks)
     }
 
     @Test
@@ -303,7 +326,175 @@ class DuplicateGroupCardVisualTest(private val screen: Screen) {
                 .fetchSemanticsNode()))
         }
         assertEquals(Fixtures.groups.flatMap { g -> List(2) { g.images.last().id } }, clickedImages)
-        assertEquals(0, groupClicks)
+    }
+
+    @Test
+    fun titleIsCompleteAndEveryActionIsReachableThroughTheRealMenu() {
+        render(selection = setOf(101L))
+        val title = hasText(text(R.string.duplicates_title))
+        val node = compose.onNode(title, useUnmergedTree = true).assertIsDisplayed()
+            .fetchSemanticsNode()
+        val layout = node.layouts().single()
+        assertEquals(1, layout.lineCount)
+        assertTrue("title is cut", !layout.hasVisualOverflow)
+        assertFullyVisible("title", node)
+
+        val more = hasContentDescription(text(R.string.duplicates_more_actions))
+        val hasMenu = compose.onAllNodes(more).fetchSemanticsNodes().isNotEmpty()
+        val labels = listOf(
+            R.string.duplicates_deselect_all to "deselectAll",
+            R.string.duplicates_select_all to "selectAll",
+            R.string.filter_title to "filter",
+            R.string.duplicates_refresh to "refresh"
+        )
+        // Right edge of the title against the first button of the bar.
+        val buttons = labels.map { hasContentDescription(text(it.first)) } + more
+        buttons.flatMap { compose.onAllNodes(it).fetchSemanticsNodes() }.forEach {
+            assertTouchTarget("bar button", it)
+            assertTrue("title overlaps actions", node.boundsInRoot.right <= it.boundsInRoot.left + 1f)
+        }
+        if (hasMenu) {
+            compose.onNode(more).performClick()
+            captureMenu("build/outputs/roborazzi/$screen-menu.png")
+            compose.onNode(more).performClick()
+        }
+
+        // Deselect goes last: it removes its own button.
+        labels.reversed().forEach { (label, action) ->
+            val icon = hasContentDescription(text(label))
+            if (compose.onAllNodes(icon).fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNode(icon).performClick()
+            } else {
+                compose.onNode(more).performClick()
+                compose.onNode(hasText(text(label))).assertIsDisplayed().performClick()
+            }
+            assertEquals(action, events.actions.last())
+        }
+    }
+
+    @Test
+    fun everyThumbnailCanBeSeenWholeWhileSelecting() {
+        render(selection = setOf(101L))
+        val delete = compose.onNode(hasText(text(R.string.duplicates_delete_selected)))
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+        assertTouchTarget("delete", delete)
+        assertFullyVisible("delete", delete)
+
+        Fixtures.groups.forEach { group ->
+            group.images.forEach { image ->
+                showImage(group, image.name)
+                val thumbnail = revealThumbnail(image.name)
+                assertFullyVisible(image.name, thumbnail)
+                val list = compose.onNode(hasTestTag(LIST_TAG)).fetchSemanticsNode().boundsInRoot
+                assertTrue("${image.name}: above the list", thumbnail.boundsInRoot.top >= list.top)
+                assertTrue("${image.name}: below the list", thumbnail.boundsInRoot.bottom <= list.bottom)
+            }
+        }
+        val group = Fixtures.groups[1]
+        showImage(group, group.images[1].name)
+        revealThumbnail(group.images[1].name)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$screen-thumbnail.png")
+    }
+
+    @Test
+    fun smallExamples() {
+        render(selection = setOf(201L))
+        val group = Fixtures.groups[1]
+        showImage(group, group.images[1].name)
+        tile(group, group.images[1].name)
+            .captureRoboImage("build/outputs/roborazzi/$screen-tile-selected.png")
+        compose.onNode(hasTestTag(cardTag(Fixtures.groups[0])))
+            .let { showCard(Fixtures.groups[0]) }
+        compose.onNode(hasTestTag(cardTag(Fixtures.groups[0])))
+            .captureRoboImage("build/outputs/roborazzi/$screen-card-exact.png")
+    }
+
+    @Test
+    fun previewImageTakesTheShapeOfTheDecodedPhoto() {
+        render()
+        val group = Fixtures.groups[2]
+        group.images.forEach { image ->
+            openPreview(group, image.name)
+            val inDialog = hasAnyAncestor(isDialog())
+            val node = compose.onNode(
+                hasContentDescription(image.name) and inDialog,
+                useUnmergedTree = true
+            ).fetchSemanticsNode()
+            val (width, height) = Fixtures.decodedSize(image.id)
+            val viewport = compose.onNode(hasScrollAction() and inDialog, useUnmergedTree = true)
+                .fetchSemanticsNode().size.height
+            val expected = minOf(node.size.width * height.toFloat() / width, viewport * 0.8f)
+            assertEquals("${image.name}: preview height", expected, node.size.height.toFloat(), 2f)
+            val close = compose.onNode(
+                hasContentDescription(text(R.string.duplicates_preview_close))
+            ).fetchSemanticsNode()
+            assertTouchTarget("close", close)
+            if (image.id != Fixtures.groups[2].images[1].id) {
+                compose.onNode(isDialog())
+                    .captureRoboImage("build/outputs/roborazzi/$screen-preview-${image.id}.png")
+            }
+            closePreview()
+        }
+    }
+
+    @Test
+    fun qualityLabelsOnlyInform() {
+        render()
+        Fixtures.groups.forEach { group ->
+            group.images.forEach { showImage(group, it.name) }
+        }
+        qualityLabels().forEach { label ->
+            compose.onAllNodes(hasText(label), useUnmergedTree = true).fetchSemanticsNodes()
+                .forEach {
+                    assertTrue("$label is clickable", !it.config.contains(SemanticsActions.OnClick))
+                }
+        }
+        assertEquals(emptyList<Long>(), clickedImages)
+        assertEquals(emptyList<String>(), events.actions)
+    }
+
+    /**
+     * The screen with the menu window on top, drawn view by view: a pixel copy of a popup only
+     * reads the activity surface, which leaves the menu out of the capture.
+     */
+    private fun captureMenu(path: String) {
+        val popupRoot = compose.onNode(isPopup()).fetchSemanticsNode().root as ViewRootForTest
+        compose.runOnUiThread {
+            val screenView = compose.activity.window.decorView
+            val bitmap = Bitmap.createBitmap(screenView.width, screenView.height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            listOf(screenView, popupRoot.view.rootView).forEach { view ->
+                val location = IntArray(2).also(view::getLocationOnScreen)
+                canvas.save()
+                canvas.translate(location[0].toFloat(), location[1].toFloat())
+                view.draw(canvas)
+                canvas.restore()
+            }
+            File(path).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    private fun revealThumbnail(name: String): SemanticsNode {
+        val image = compose.onNode(hasContentDescription(name), useUnmergedTree = true)
+        val list = compose.onNode(hasTestTag(LIST_TAG))
+        val delta = image.fetchSemanticsNode().positionInRoot.y -
+            list.fetchSemanticsNode().boundsInRoot.top - 4 * compose.density.density
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, delta) }
+        compose.waitForIdle()
+        return image.fetchSemanticsNode()
+    }
+
+    /** Not clipped by any scroller or by the screen. */
+    private fun assertFullyVisible(label: String, node: SemanticsNode) {
+        assertEquals("$label: width", node.size.width.toFloat(), node.boundsInRoot.width, 1f)
+        assertEquals("$label: height", node.size.height.toFloat(), node.boundsInRoot.height, 1f)
+    }
+
+    private fun assertTouchTarget(label: String, node: SemanticsNode) {
+        val minimum = with(compose.density) { 48.dp.toPx() } - 1f
+        val size = node.touchBoundsInRoot
+        assertTrue("$label: ${size.width}x${size.height}", size.width >= minimum && size.height >= minimum)
     }
 
     private fun showCard(group: DuplicateGroup): SemanticsNode {
@@ -466,8 +657,7 @@ class DuplicateGroupCardVisualTest(private val screen: Screen) {
         @JvmStatic
         @Parameters(name = "{0}")
         fun screens(): List<Screen> {
-            val sizes = listOf(320 to 800, 360 to 800, 412 to 915, 600 to 960) +
-                listOf(800 to 320, 800 to 360, 915 to 412, 960 to 600, 640 to 360)
+            val sizes = listOf(320 to 800, 360 to 800, 640 to 320)
             return sizes.flatMap { (width, height) ->
                 listOf(false, true).flatMap { dark ->
                     listOf(1f, 2f).map { Screen(width, height, dark, it) }

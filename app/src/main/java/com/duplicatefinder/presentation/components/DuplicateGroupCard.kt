@@ -10,8 +10,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,7 +53,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.duplicatefinder.R
@@ -76,7 +78,8 @@ fun DuplicateGroupCard(
     onImageClick: (Long) -> Unit,
     onGroupClick: () -> Unit,
     modifier: Modifier = Modifier,
-    qualityHints: Map<Long, QualityHint> = emptyMap()
+    qualityHints: Map<Long, QualityHint> = emptyMap(),
+    maxThumbnailHeight: Dp = Dp.Infinity
 ) {
     var previewId by rememberSaveable(group.id) { mutableStateOf<Long?>(null) }
     val folders = remember(group.images) { folderLabels(group.images) }
@@ -119,7 +122,7 @@ fun DuplicateGroupCard(
                 Text(
                     text = stringResource(
                         R.string.duplicates_group_savings,
-                        group.potentialSavings.formatFileSize()
+                        group.potentialSavings.formatFileSize().replace(' ', NO_BREAK_SPACE)
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
@@ -157,6 +160,7 @@ fun DuplicateGroupCard(
                             isSelected = image.id in selectedImages,
                             onToggle = { onImageClick(image.id) },
                             onExpand = { previewId = image.id },
+                            thumbnailHeight = min(tileWidth, maxThumbnailHeight),
                             modifier = Modifier.width(tileWidth)
                         )
                     }
@@ -185,6 +189,7 @@ private fun ImageTile(
     isSelected: Boolean,
     onToggle: () -> Unit,
     onExpand: () -> Unit,
+    thumbnailHeight: Dp,
     modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(8.dp)
@@ -201,7 +206,7 @@ private fun ImageTile(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(1f)
+                    .height(thumbnailHeight)
                     .clip(shape)
                     .background(MaterialTheme.colorScheme.surface)
                     .border(
@@ -337,6 +342,8 @@ internal fun QualityLabel(hint: QualityHint, modifier: Modifier = Modifier) {
             .padding(horizontal = 6.dp, vertical = 2.dp)
     )
 }
+
+internal const val NO_BREAK_SPACE = '\u00A0'
 
 // Fixed decode size: keeps every cache key identical across recompositions and avoids
 // decoding full-resolution photos for previews while scrolling through many groups.
