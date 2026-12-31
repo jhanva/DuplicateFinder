@@ -1,11 +1,14 @@
 package com.duplicatefinder.presentation.screens.duplicates
 
 import com.duplicatefinder.domain.BaseImageRepositoryFake
+import com.duplicatefinder.domain.BaseQualityRepositoryFake
 import com.duplicatefinder.domain.BaseTrashRepositoryFake
 import com.duplicatefinder.domain.FakeSettingsRepository
 import com.duplicatefinder.domain.model.DuplicateGroup
 import com.duplicatefinder.domain.model.GalleryFingerprint
 import com.duplicatefinder.domain.model.ImageItem
+import com.duplicatefinder.domain.model.ImageQualityMetrics
+import com.duplicatefinder.domain.model.QualityHint
 import com.duplicatefinder.domain.model.MatchType
 import com.duplicatefinder.domain.model.ScanMode
 import com.duplicatefinder.domain.repository.GalleryFingerprintProvider
@@ -13,10 +16,12 @@ import com.duplicatefinder.domain.repository.ScanResultStore
 import com.duplicatefinder.domain.testImage
 import com.duplicatefinder.domain.usecase.FilterImagesUseCase
 import com.duplicatefinder.domain.usecase.FindDuplicatesUseCase
+import com.duplicatefinder.domain.usecase.GetQualityHintsUseCase
 import com.duplicatefinder.domain.usecase.MoveToTrashUseCase
 import com.duplicatefinder.domain.usecase.ScanImagesUseCase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -72,7 +77,9 @@ class DuplicatesViewModelTest {
                 scanResultStore = store,
                 galleryFingerprintProvider = object : GalleryFingerprintProvider {
                     override suspend fun getGalleryFingerprint(folders: Set<String>) = gallery
-                }
+                },
+                getQualityHintsUseCase =
+                    GetQualityHintsUseCase(BaseQualityRepositoryFake(), dispatcher)
             )
             advanceUntilIdle()
 
@@ -91,6 +98,42 @@ class DuplicatesViewModelTest {
                 store.get(folders, ScanMode.EXACT_AND_SIMILAR, 0.9f, remaining)
             )
         }
+
+    @Test
+    fun `quality hints leave groups, order and selection untouched`() = runTest(dispatcher) {
+        val images = listOf(testImage(id = 1, size = 10), testImage(id = 2, size = 20))
+        val group = DuplicateGroup("g", images, MatchType.SIMILAR, 0.95f, 30, 20)
+        val settings = FakeSettingsRepository().apply { setScanFolders(setOf("Camera")) }
+        val store = ScanResultStore().apply {
+            save(listOf(group), setOf("Camera"), ScanMode.EXACT_AND_SIMILAR, 0.9f, GalleryFingerprint())
+        }
+        val quality = object : BaseQualityRepositoryFake() {
+            override suspend fun calculateQualityMetrics(image: ImageItem) =
+                (if (image.id == 1L) 0.3f else 0.8f).let { ImageQualityMetrics(it, it, 0f) }
+        }
+        val repository = BaseImageRepositoryFake()
+        val viewModel = DuplicatesViewModel(
+            settingsRepository = settings,
+            scanImagesUseCase = ScanImagesUseCase(repository, dispatcher),
+            findDuplicatesUseCase = FindDuplicatesUseCase(repository, settings),
+            filterImagesUseCase = FilterImagesUseCase(repository),
+            moveToTrashUseCase = MoveToTrashUseCase(BaseTrashRepositoryFake()),
+            scanResultStore = store,
+            galleryFingerprintProvider = object : GalleryFingerprintProvider {
+                override suspend fun getGalleryFingerprint(folders: Set<String>) =
+                    GalleryFingerprint()
+            },
+            getQualityHintsUseCase = GetQualityHintsUseCase(quality, dispatcher)
+        )
+        advanceUntilIdle()
+        viewModel.toggleImageSelection(2)
+        val before = viewModel.uiState.value
+
+        val hints = viewModel.qualityHintsFor(group).first()
+
+        assertEquals(mapOf(1L to QualityHint.LOWER, 2L to QualityHint.HIGHER), hints)
+        assertEquals(before, viewModel.uiState.value)
+    }
 
     private val template: ImageItem by lazy { testImage(id = 0, size = 1) }
 
