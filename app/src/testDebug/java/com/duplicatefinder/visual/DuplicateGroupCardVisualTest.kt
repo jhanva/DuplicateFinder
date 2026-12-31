@@ -460,6 +460,8 @@ class DuplicateGroupCardVisualTest(private val screen: Screen) {
      */
     private fun captureMenu(path: String) {
         val popupRoot = compose.onNode(isPopup()).fetchSemanticsNode().root as ViewRootForTest
+        // Same opt-in as captureRoboImage, which does nothing unless recording.
+        if (!System.getProperty("roborazzi.test.record").toBoolean()) return
         compose.runOnUiThread {
             val screenView = compose.activity.window.decorView
             val bitmap = Bitmap.createBitmap(screenView.width, screenView.height, Bitmap.Config.ARGB_8888)
@@ -471,7 +473,8 @@ class DuplicateGroupCardVisualTest(private val screen: Screen) {
                 view.draw(canvas)
                 canvas.restore()
             }
-            File(path).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val file = File(path).apply { parentFile?.mkdirs() }
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
 
