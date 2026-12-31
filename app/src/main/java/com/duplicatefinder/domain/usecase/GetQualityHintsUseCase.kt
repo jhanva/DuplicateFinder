@@ -19,21 +19,19 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import java.util.concurrent.ConcurrentHashMap
+import java.util.TreeMap
 import javax.inject.Inject
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
 
 /**
  * Relative quality of the images of one duplicate group.
  *
  * Byte-identical copies (same MD5) count as one image and share the hint. An image
- * beats another when its score is clearly higher without a meaningfully smaller
- * resolution, or when it has a clearly larger resolution, the same aspect ratio and
- * a comparable score. A clear difference that fits neither rule is a conflict.
- * HIGHER: beats some image, is never beaten and has no conflict. LOWER: is beaten
- * and beats none. Everything else, including groups with missing data, has no hint.
+ * beats another only when its score is clearly higher and its resolution is not
+ * meaningfully smaller; more pixels alone never win, since they may be upscaling.
+ * Two images conflict when the sharper one is meaningfully smaller, or when their
+ * scores are comparable but one has a clearly larger resolution.
+ * HIGHER: beats some image and is never beaten. LOWER: is beaten and beats none.
+ * An image with any conflict, or in a group with missing data, has no hint.
  */
 class GetQualityHintsUseCase @Inject constructor(
     private val qualityRepository: QualityRepository
@@ -48,14 +46,31 @@ class GetQualityHintsUseCase @Inject constructor(
     }
 
     private val permits = Semaphore(MAX_CONCURRENT_ANALYSES)
-    private val results = ConcurrentHashMap<List<ImageKey>, Map<Long, QualityHint>>()
+    private val results =
+        LinkedHashMap<List<ImageKey>, Map<Long, QualityHint>>(16, 0.75f, true)
+    private var cachedImages = 0
 
     operator fun invoke(group: DuplicateGroup): Flow<Map<Long, QualityHint>> = flow {
         emit(hintsFor(group))
     }.flowOn(dispatcher)
 
     /** Forgets in-memory results so failed analyses are retried. */
-    fun clear() = results.clear()
+    fun clear() = synchronized(results) {
+        results.clear()
+        cachedImages = 0
+    }
+
+    /** Least recently used groups are dropped; the bound counts images, not groups. */
+    private fun remember(key: List<ImageKey>, hints: Map<Long, QualityHint>) =
+        synchronized(results) {
+            if (key.size > MAX_CACHED_IMAGES) return@synchronized
+            if (results.put(key, hints) == null) cachedImages += key.size
+            val eldest = results.keys.iterator()
+            while (cachedImages > MAX_CACHED_IMAGES) {
+                cachedImages -= eldest.next().size
+                eldest.remove()
+            }
+        }
 
     private suspend fun hintsFor(group: DuplicateGroup): Map<Long, QualityHint> {
         if (group.matchType == MatchType.EXACT) return emptyMap()
@@ -66,10 +81,10 @@ class GetQualityHintsUseCase @Inject constructor(
         val key = group.images
             .map { ImageKey(it.id, it.size, it.dateModified, it.md5Hash, it.width, it.height) }
             .sortedBy { it.id }
-        results[key]?.let { return it }
+        synchronized(results) { results[key] }?.let { return it }
 
         return try {
-            compare(copies).also { results[key] = it }
+            compare(copies).also { remember(key, it) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -81,26 +96,68 @@ class GetQualityHintsUseCase @Inject constructor(
         if (copies.any { images -> images.first().pixels <= 0L }) return emptyMap()
 
         val cached = qualityRepository.getCachedQualities(copies.flatten().map { it.id })
+        val context = currentCoroutineContext()
         val candidates = copies.map { images ->
+            context.ensureActive()
             val metrics = images.firstNotNullOfOrNull { cached[it.id]?.metricsFor(it) }
                 ?: analyze(images.first())
                 ?: return emptyMap()
             val image = images.first()
-            Candidate(images, image, ImageQualityScorer.score(image, metrics))
+            Candidate(images, image.pixels, ImageQualityScorer.score(image, metrics))
         }
 
+        return rank(candidates)
+    }
+
+    /**
+     * Applies the pairwise rules in O(n log n). Walking candidates by score, the others
+     * split into clearly lower, comparable and clearly higher, and only the extreme
+     * resolutions of each part decide.
+     */
+    private suspend fun rank(candidates: List<Candidate>): Map<Long, QualityHint> {
+        val context = currentCoroutineContext()
+        val sorted = candidates.sortedBy { it.score }
+        val smallestFrom = LongArray(sorted.size + 1) { Long.MAX_VALUE }
+        val largestFrom = LongArray(sorted.size + 1)
+        for (i in sorted.indices.reversed()) {
+            smallestFrom[i] = minOf(smallestFrom[i + 1], sorted[i].pixels)
+            largestFrom[i] = maxOf(largestFrom[i + 1], sorted[i].pixels)
+        }
+
+        val comparable = TreeMap<Long, Int>()
+        var smallestBelow = Long.MAX_VALUE
+        var largestBelow = 0L
+        var lower = 0
+        var higher = 0
         return buildMap {
-            candidates.forEach { candidate ->
-                val others = candidates.filter { it !== candidate }
-                val beats = others.any { candidate.beats(it) }
-                val beaten = others.any { it.beats(candidate) }
-                val hint = when {
-                    beaten && !beats -> QualityHint.LOWER
-                    beats && !beaten && others.none { candidate.conflictsWith(it) } ->
-                        QualityHint.HIGHER
-                    else -> null
+            for (candidate in sorted) {
+                context.ensureActive()
+                while (higher < sorted.size &&
+                    sorted[higher].score - candidate.score < SCORE_MARGIN
+                ) {
+                    comparable.merge(sorted[higher++].pixels, 1, Int::plus)
                 }
-                if (hint != null) candidate.copies.forEach { put(it.id, hint) }
+                while (candidate.score - sorted[lower].score >= SCORE_MARGIN) {
+                    val pixels = sorted[lower++].pixels
+                    smallestBelow = minOf(smallestBelow, pixels)
+                    largestBelow = maxOf(largestBelow, pixels)
+                    comparable.merge(pixels, -1) { a, b -> (a + b).takeIf { it > 0 } }
+                }
+
+                val pixels = candidate.pixels
+                val conflict =
+                    smallestFrom[higher] < pixels * MIN_PIXEL_SHARE ||
+                        pixels < largestBelow * MIN_PIXEL_SHARE ||
+                        comparable.lastKey() >= pixels * RESOLUTION_RATIO ||
+                        pixels >= comparable.firstKey() * RESOLUTION_RATIO
+                if (conflict) continue
+
+                val beaten = higher < sorted.size &&
+                    largestFrom[higher] >= pixels * MIN_PIXEL_SHARE
+                val beats = lower > 0 && pixels >= smallestBelow * MIN_PIXEL_SHARE
+                if (beaten == beats) continue
+                val hint = if (beats) QualityHint.HIGHER else QualityHint.LOWER
+                candidate.copies.forEach { put(it.id, hint) }
             }
         }
     }
@@ -129,33 +186,12 @@ class GetQualityHintsUseCase @Inject constructor(
             null
         }
 
-    private fun Candidate.beats(other: Candidate): Boolean {
-        val scoreGain = score - other.score
-        val clearlyBetter = scoreGain >= SCORE_MARGIN &&
-            image.pixels >= other.image.pixels * MIN_PIXEL_SHARE
-        val clearlyLarger = image.pixels >= other.image.pixels * RESOLUTION_RATIO &&
-            abs(image.aspect - other.image.aspect) <= ASPECT_TOLERANCE &&
-            scoreGain >= -SCORE_TOLERANCE
-        return clearlyBetter || clearlyLarger
-    }
-
-    private fun Candidate.conflictsWith(other: Candidate): Boolean {
-        if (beats(other) || other.beats(this)) return false
-        val largest = max(image.pixels, other.image.pixels)
-        val smallest = min(image.pixels, other.image.pixels)
-        return abs(score - other.score) >= SCORE_MARGIN || largest >= smallest * RESOLUTION_RATIO
-    }
-
     private val ImageItem.pixels: Long
         get() = if (width > 0 && height > 0) width.toLong() * height else 0L
 
-    /** Orientation independent: long side over short side. */
-    private val ImageItem.aspect: Float
-        get() = max(width, height).toFloat() / min(width, height)
-
     private class Candidate(
         val copies: List<ImageItem>,
-        val image: ImageItem,
+        val pixels: Long,
         val score: Float
     )
 
@@ -171,9 +207,8 @@ class GetQualityHintsUseCase @Inject constructor(
     private companion object {
         const val MAX_CONCURRENT_ANALYSES = 2
         const val SCORE_MARGIN = 8f
-        const val SCORE_TOLERANCE = 3f
         const val RESOLUTION_RATIO = 1.5
         const val MIN_PIXEL_SHARE = 0.9
-        const val ASPECT_TOLERANCE = 0.02f
+        const val MAX_CACHED_IMAGES = 5_000
     }
 }

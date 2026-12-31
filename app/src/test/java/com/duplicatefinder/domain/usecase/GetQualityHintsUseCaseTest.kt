@@ -10,6 +10,7 @@ import com.duplicatefinder.domain.model.MatchType
 import com.duplicatefinder.domain.model.QualityHint.HIGHER
 import com.duplicatefinder.domain.model.QualityHint.LOWER
 import com.duplicatefinder.domain.testImage
+import com.duplicatefinder.util.image.ImageQualityScorer
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -22,6 +23,8 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import kotlin.math.abs
+import kotlin.random.Random
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class GetQualityHintsUseCaseTest {
@@ -112,14 +115,37 @@ class GetQualityHintsUseCaseTest {
     }
 
     @Test
-    fun `clearly larger image wins only with the same aspect ratio`() = runTest {
-        val levels = mapOf(1L to 0.6f, 2L to 0.6f)
+    fun `more pixels without a clear visual advantage give no hints`() = runTest {
+        val rescaled = listOf(0.6f to 0.6f, 0.6f to 0.55f, 0.6f to 0.65f, 0.6f to 0.2f)
 
-        val scaled = hints(FakeRepository(levels), group(image(1), image(2, 2000, 2000)))
-        val reframed = hints(FakeRepository(levels), group(image(1), image(2, 3000, 2000)))
+        rescaled.forEach { (original, upscaled) ->
+            val repository = FakeRepository(mapOf(1L to original, 2L to upscaled))
+            val result = hints(repository, group(image(1), image(2, 2000, 2000)))
 
-        assertEquals(mapOf(1L to LOWER, 2L to HIGHER), scaled)
-        assertEquals(emptyMap<Long, Any>(), reframed)
+            assertEquals("$original to $upscaled", emptyMap<Long, Any>(), result)
+        }
+    }
+
+    @Test
+    fun `clearly sharper image of equal or larger resolution wins`() = runTest {
+        val repository = FakeRepository(mapOf(1L to 0.3f, 2L to 0.8f))
+
+        val result = hints(repository, group(image(1), image(2, 2000, 2000)))
+
+        assertEquals(mapOf(1L to LOWER, 2L to HIGHER), result)
+    }
+
+    @Test
+    fun `a conflict withholds the lower hint too`() = runTest {
+        // 2 loses to 1 but is much larger than 3, which scores the same.
+        val repository = FakeRepository(mapOf(1L to 0.9f, 2L to 0.4f, 3L to 0.4f))
+
+        val result = hints(
+            repository,
+            group(image(1, 2000, 2000), image(2, 2000, 2000), image(3))
+        )
+
+        assertEquals(mapOf(1L to HIGHER), result)
     }
 
     @Test
@@ -160,6 +186,70 @@ class GetQualityHintsUseCaseTest {
         useCase.clear()
         useCase(group).first()
         assertEquals(4, repository.analyzed.size)
+    }
+
+    @Test
+    fun `massive group is ranked from cached metrics`() = runTest {
+        val template = image(0)
+        val images = (1L..50_000L).map { template.copy(id = it) }
+        val cached = images.associate {
+            val level = if (it.id % 2 == 0L) 0.8f else 0.3f
+            it.id to CachedImageQuality(0f, level, level, 0f, it.dateModified, it.size)
+        }
+        val repository = FakeRepository(emptyMap(), cached)
+
+        val result = hints(repository, group(*images.toTypedArray()))
+
+        assertEquals(images.associate { it.id to if (it.id % 2 == 0L) HIGHER else LOWER }, result)
+        assertEquals(emptyList<Long>(), repository.analyzed)
+    }
+
+    @Test
+    fun `ranking matches the pairwise rules`() = runTest {
+        val random = Random(7)
+        repeat(300) {
+            val images = (1L..random.nextLong(2, 9)).map { id ->
+                image(id, width = listOf(800, 950, 1000, 1300, 2000).random(random))
+            }
+            val levels = images.associate { it.id to random.nextInt(3, 10) / 10f }
+            fun score(i: ImageItem) = ImageQualityScorer.score(
+                i, ImageQualityMetrics(levels.getValue(i.id), levels.getValue(i.id), 0f)
+            )
+            fun beats(a: ImageItem, b: ImageItem) =
+                score(a) - score(b) >= 8f && a.width >= b.width * 0.9
+            fun conflict(a: ImageItem, b: ImageItem) = !beats(a, b) && !beats(b, a) &&
+                (abs(score(a) - score(b)) >= 8f ||
+                    maxOf(a.width, b.width) >= minOf(a.width, b.width) * 1.5)
+
+            val expected = images.mapNotNull { a ->
+                val wins = images.any { beats(a, it) }
+                val loses = images.any { beats(it, a) }
+                when {
+                    images.any { conflict(a, it) } || wins == loses -> null
+                    else -> a.id to if (wins) HIGHER else LOWER
+                }
+            }.toMap()
+
+            val result = hints(FakeRepository(levels), group(*images.toTypedArray()))
+
+            assertEquals("$levels ${images.map { it.width }}", expected, result)
+        }
+    }
+
+    @Test
+    fun `memory cache drops the least recently used groups`() = runTest {
+        val template = image(0)
+        fun large(first: Long) =
+            group(*(first until first + 2_000).map { template.copy(id = it) }.toTypedArray())
+        val repository = FakeRepository(emptyMap())
+        val useCase = useCase(repository)
+
+        listOf(0L, 10_000L, 0L, 20_000L).forEach { useCase(large(it)).first() }
+        repository.analyzed.clear()
+        useCase(large(0)).first()
+        useCase(large(10_000)).first()
+
+        assertEquals(listOf(10_000L), repository.analyzed)
     }
 
     @Test
