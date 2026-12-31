@@ -148,6 +148,35 @@
     <string name="duplicates_deselect_all">Deselect All</string>
     <string name="duplicates_delete_selected">Delete Selected</string>
     <string name="duplicates_potential_savings">Potential savings: %1$s</string>
+    <string name="duplicates_scan_prompt">Scan your gallery to find duplicate images</string>
+    <string name="duplicates_refresh">Refresh</string>
+    <string name="duplicates_more_actions">More actions</string>
+    <plurals name="duplicates_selected">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="duplicates_images">
+        <item quantity="one">%1$d image</item>
+        <item quantity="other">%1$d images</item>
+    </plurals>
+    <string name="duplicates_group_savings">Save %1$s</string>
+    <string name="duplicates_similarity">%1$d%% similar</string>
+    <string name="duplicates_match_mixed">Mixed</string>
+    <string name="duplicates_original">Original</string>
+    <string name="duplicates_unknown_resolution">Unknown resolution</string>
+    <string name="duplicates_quality_higher">Higher quality</string>
+    <string name="duplicates_quality_lower">Lower quality</string>
+    <string name="duplicates_view">View</string>
+    <string name="duplicates_view_image">View %1$s</string>
+    <string name="duplicates_preview_title">Image details</string>
+    <string name="duplicates_preview_close">Close image details</string>
+    <string name="duplicates_preview_name">File name</string>
+    <string name="duplicates_preview_path">Full path</string>
+    <string name="duplicates_preview_resolution">Resolution</string>
+    <string name="duplicates_preview_size">File size</string>
+    <string name="duplicates_preview_type">Type</string>
+    <string name="duplicates_preview_modified">Modified</string>
+    <string name="duplicates_preview_original">Original: the oldest file of the group.</string>
 
     <!-- Trash Screen -->
     <string name="trash_title">Trash</string>

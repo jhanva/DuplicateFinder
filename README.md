@@ -10,6 +10,7 @@ Offline Android application to find duplicate and low-value images in the device
 - **Resolution Review** - Lists images by megapixel range for manual review
 - **Watermark Review** - Detects visible overlays on-device and hands edits off to Samsung Gallery
 - **Smart Grouping** - Groups duplicates with similarity scores
+- **Visual Comparison** - Thumbnails with folder, resolution and size, plus a full-screen preview that keeps the selection
 - **Trash System** - Deleted images go to trash and are kept for a configurable period (30 days by default)
 - **Filters** - Choose folders to scan and filter results by match type
 - **Space Savings** - Shows potential storage savings for each duplicate group

@@ -82,3 +82,9 @@ val WatermarkContainer = Color(0xFFEADDFF)
 val OnWatermarkContainer = Color(0xFF21005D)
 val WatermarkContainerDark = Color(0xFF4F378B)
 val OnWatermarkContainerDark = Color(0xFFEADDFF)
+
+// "Higher quality" label (green); "Lower quality" reuses the amber tertiary container.
+val HigherQualityContainer = Color(0xFFC8E6C9)
+val OnHigherQualityContainer = Color(0xFF0B3D12)
+val HigherQualityContainerDark = Color(0xFF1E5128)
+val OnHigherQualityContainerDark = Color(0xFFC8F5C9)
